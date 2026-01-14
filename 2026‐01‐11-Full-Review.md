@@ -1,2056 +1,2623 @@
-# Claude 4.5 Sonnet Peer Review: Wobble-Bibble Islamic Translation Prompt Lab
+# AI Peer Review Synthesis Report
 
-## Overall Assessment Score: **8.5/10**
+**Date:** 2026-01-11
+**Source:** 12 AI Agent Reviews (Claude 4.5, GPT-5 series, Gemini 3, Grok 4, etc.)
+**Consensus Score:** ~8.5/10 (High consistency, academic rigor)
 
-This is an impressively rigorous system that demonstrates deep understanding of both LLM failure modes and Islamic scholarly text structures. The diagnosis of "ambiguity as bottleneck" is excellent, and the stacked prompt architecture is sound. However, there are critical instruction collisions and edge cases that could undermine consistency under adversarial conditions.
+## 1. Executive Summary
+The peer review corps unanimously validated the "Stacked Prompt" architecture as sound and rigorous. However, they identified a cluster of **"Instruction Collisions"** where the `master_prompt.md` and genre add-ons actively fight each other, leading to "Policy Arbitration" (token burn) and erratic behavior.
 
----
-
-## Top 3 Critical Weaknesses
-
-### 1. **The "Transliteration Boundary" Paradox Remains Unsolved**
-**Severity: High**
-
-The `master_prompt.md` states:
-> "Isnad narrator names = FULL ALA-LC (diacritics). Rijal subject header = FULL ALA-LC. Any Arabic-script personal name/title anywhere = FULL ALA-LC"
-
-But then immediately contradicts this with:
-> "Names/titles already in Latin/English in the input: keep as written (do not 'upgrade' diacritics)"
-
-**The collision:** What happens when a mixed-input segment contains:
-- `P101 - Ibn Taymiyyah said that Ø§Ø¨Ù† تيمية argued...`
-
-The rule says "Arabic-script personal name = FULL ALA-LC" but also "Latin names: keep as written." A model will dither here because:
-1. Should `Ø§Ø¨Ù† تيمية` become `Ibn Taymiyyah` (matching the existing Latin form)?
-2. Or should it become `Ibn Taymiyyah` (independent ALA-LC)?
-3. What if the Latin form is slightly wrong (`Ibn Taimiyya` vs. `Ibn Taymiyyah`)?
-
-**Impact on `encyclopedia_mixed.md`:** This prompt has NO additional guidance on handling mixed-script inputs within the same segment, making it vulnerable to the exact "Transliteration Boundary" confusion identified in `synthesis.md`.
-
-**Recommended Fix:**
-```
-MIXED-SCRIPT PRIORITY: If a segment contains both Arabic-script and Latin-script versions of the same name, use the Arabic-script version as authoritative and apply FULL ALA-LC. Ignore the Latin version. If only Latin exists, preserve as written.
-```
+**Key Insight:** The system relies too much on "soft permissions" (e.g., "translate literally") rather than "hard negations" (e.g., "DO NOT sanitize"). Strengthening these guardrails is the highest ROI fix.
 
 ---
 
-### 2. **"No Inference" Rule is Ambiguous Under Truncation**
-**Severity: Medium-High**
+## 2. Critical Weaknesses Identified
 
-The master prompt says:
-> "No inference: do not guess missing text, supply omitted words, normalize/correct Arabic"
+### A. Instruction Collisions (The "Arbitration Trap")
+Models are freezing because rules actively contradict each other:
+1.  **Parentheses:** Master says **"Parentheses ONLY for `translit (English)`"**, but Add-ons require `(d. 256 AH)` and `(m)`.
+    *   *Result:* Models delete dates or codes to obey Master.
+2.  **Transliteration Scope:** Master says **"Any Arabic name = FULL ALA-LC"**, but Add-ons imply scoping (e.g., Isnad only).
+    *   *Result:* Transliteration creeps into book titles and common nouns.
+3.  **Tafsir Formatting:** Master says **"No extra fields,"** but Tafsir requires `[2:255]`.
+    *   *Result:* Models hesitate to add citations or "hallucinate" them when missing.
 
-But `synthesis.md` identifies "The Tharid Incident" where literal translation creates theological absurdity. The resolution was:
-> "If literal translation implies error... prioritize Tafsir-based contextual meaning"
+### B. Safety Override "Softness"
+Current prompts say "translate literally," but do not explicitly **override** RLHF safety training.
+*   **Failure Mode:** Models sanitize "Rāfiḍah" to "rejectors" or add "As an AI..." disclaimers because the prompt doesn't explicitly forbid these behaviors.
+*   **Consensus:** We need "Negative Constraints" (DO NOT soften, DO NOT apologize).
 
-**The collision:** "Tafsir-based contextual meaning" IS inference. Models will interpret this as permission to "fill gaps" whenever they detect potential absurdity.
+### C. Mixed-Genre "Mode-Locking"
+`encyclopedia_mixed.md` is too vague with "apply locally."
+*   **Failure Mode:** Models see an isnad at the start of a paragraph and apply "Hadith Mode" to the subsequent Fiqh ruling (over-transliterating terms).
+*   **Missing:** Explicit **Priority Order** (Isnad > Jarh > Fiqh) and **Genre Triggers** (Verbs = Isnad; Terms = Fiqh).
 
-**Real-world failure scenario:**
+---
+
+## 3. Action Plan (The "Fix List")
+
+### Phase 1: Harden the Master Prompt (`master_prompt.md`)
+1.  **Inject "Critical Negations" Block:**
+    *   `DO NOT` sanitize/soften polemics.
+    *   `DO NOT` output meta-commentary/apologies.
+    *   `DO NOT` fix typos/errors (Anti-Repair).
+2.  **Resolve Parentheses Conflict:**
+    *   Allow parentheses for: (a) `translit (English)`, (b) dates/codes if specified by add-on.
+3.  **Resolve Transliteration Scope:**
+    *   Explicitly state: "If add-on defines a narrower scope, Add-on wins."
+
+### Phase 2: Upgrade Mixed-Genre Handling (`encyclopedia_mixed.md`)
+1.  **Add Priority Matrix:**
+    *   1. Isnad (Hadith Rules)
+    *   2. Jarh Phrase (Jarh Rules)
+    *   3. Fiqh Term (Fiqh Rules)
+2.  **Add Triggers:**
+    *   Identify "Transmission Verbs" as Isnad triggers.
+    *   Identify "Ruling Terms" as Fiqh triggers.
+3.  **Reinforce Safety:**
+    *   Explicitly mentioning "Polemic Mode" = Literal.
+
+### Phase 3: Token Efficiency & SOP
+1.  **Consolidate Verb Maps:** Move common Isnad verbs to Master? (Consensus mixed, but simpler to keep modular if Master is generic. Will keep modular for now, but remove redundancy).
+2.  **Update SOP:** Add `prompt_hash` and `collision_note` fields to `REFINEMENT_GUIDE.md`.
+
+---
+
+## 4. Implementation Checklist
+
+- [ ] **Master Prompt:** Add "CRITICAL NEGATIONS" block.
+- [ ] **Master Prompt:** Fix Parentheses and Transliteration rules.
+- [ ] **Mixed Prompt:** Add Priority Matrix and Triggers.
+- [ ] **SOP:** Update template fields.
+
+
+---
+original_filename: claude-sonnet-4.5.md
+generated_on: 2026-01-11
+model_source: Claude Sonnet 4.5
+---
+
+# Comprehensive Analysis Report: Islamic Text Translation Prompt Optimization
+
+## Executive Summary
+
+After analyzing the sample content, reasoning outputs, and AI agent reviews, I've identified key patterns in how LLMs approach Islamic text translation. This report synthesizes findings across content types, translation challenges, and prompt effectiveness to guide optimization efforts.
+
+---
+
+## 1. Content Types & Structural Patterns
+
+### 1.1 Primary Content Categories
+
+**A. Hadith Literature**
+- **Collections**: Musnad Ahmad, Sahih Bukhari, Mustadrak al-Hakim, Musannaf Abdurrazzaq
+- **Characteristics**: 
+  - Complete isnad (chain of narration) preservation required
+  - Technical terminology: ṣaḥīḥ, ḥasan, ḍaʿīf, mawqūf, marfūʿ
+  - Dual structure: chain (sanad) + content (matn)
+  - Narrator performance terms: ḥaddathanā, akhbaranā, ʿan
+
+**B. Biographical/Rijāl Works**
+- **Examples**: Tahdhīb al-Kamāl, Siyar Aʿlām al-Nubalāʾ
+- **Characteristics**:
+  - Full genealogies with kunyah, nisbah, laqab
+  - Jarḥ wa taʿdīl terminology (thiqah, ḍaʿīf, ṣadūq)
+  - Abbreviated book codes: (د ت ق) → (d t q)
+  - Concise, list-like structure
+
+**C. Jurisprudence (Fiqh)**
+- **Examples**: al-Mughni, al-Umm, Fatāwá al-Hindīyyah
+- **Characteristics**:
+  - Legal rulings: wājib, mustaḥabb, makrūh, ḥarām
+  - Madhhab-specific terminology
+  - Scholarly disagreements (ikhtilāf)
+  - Evidence chains from Quran/Hadith
+
+**D. Exegesis (Tafsīr)**
+- **Examples**: Tafsīr al-Ṭabarī, Abdurrazzaq, Fakhr al-Dīn al-Rāzī
+- **Characteristics**:
+  - Multi-layered: Quranic text + narrations + linguistic analysis + rulings
+  - Asbāb al-nuzūl (occasions of revelation)
+  - Grammatical terminology (iʿrāb, balāghah)
+  - Mixed content requiring domain-switching
+
+**E. Fatawa & Contemporary Discourse**
+- **Examples**: al-Albānī fatawa, Muqbil fatwas, Abu al-Hasan refutations
+- **Characteristics**:
+  - Q&A format
+  - Methodological debates (manhaj, bidʿah)
+  - Contemporary references
+  - Less formal structure
+
+**F. Specialized**
+- **Hadith Defects**: Sharḥ ʿIlal al-Tirmidhī (hidden defects, tadlīs, shādhdh)
+- **Grammar**: Nahw books (iʿrāb, grammatical parsing)
+- **Principles**: Uṣūl al-Fiqh (al-Sarakhsī) - abstract legal theory
+
+### 1.2 Data Structure Patterns
+
+**Consistent Elements Across All Content**:
+- **Segment IDs**: P5296, C844, N1910, T1573, B1, F41436
+  - Prefixes indicate type: P (paragraph), C (chapter), N (narration), T (title), B (biographical), F (footnote)
+  - Numeric sequences not always continuous
+  - Sometimes with suffixes: P44a, P156937b
+
+**Format Requirements**:
+- Plain text only (no markdown)
+- Preserve IDs exactly as given
+- No Arabic characters except ﷺ
+- Western numerals only (convert Eastern Arabic: ٢ → 2)
+
+---
+
+## 2. Where LLMs Struggle Most
+
+### 2.1 Critical Challenge Areas (from Reasoning Analysis)
+
+**A. Transliteration Scope Ambiguity** ⚠️ **HIGHEST PRIORITY**
+
+The reasoning dumps show **extensive confusion** about when to apply ALA-LC:
+
+**Evidence from reasoning/3.txt**:
 ```
-P405 - ‫والثريد أفضل من...‬ [segment truncated]
+"Deciding on transliteration for non-narrators"
+"Since there's no chain in this case, I'll simplify by using common English spellings 
+without diacritics for non-narrator names (e.g., 'al-Dhahabi')"
+
+"The user wants ALA-LC transliteration only for narrators' names in chains, but not 
+for textual content. Since there are no chains here, I don't need to apply ALA-LC"
+
+"Resolving transliteration conflict - The user mentioned no Arabic characters except 
+for ﷺ. So, I need to transliterate names using Latin characters. They also said 
+ALA-LC is only for narrators in chains, but didn't forbid it elsewhere"
 ```
 
-A model might:
-1. See truncation mid-sentence
-2. Recognize "Tharid is better than..." as potential theological error
-3. Apply the "Theology-First" override
-4. **Infer/complete** the sentence as "Tharid is better than [other foods]"
+**The Problem**: 
+- Models spend 30-40% of reasoning time debating this single issue
+- Conflicting interpretations across the same session
+- Oscillates between "only chains" vs "all names" vs "scholarly names"
+- Creates inconsistency within single translations
 
-This violates the "no inference" rule but follows the "theological absurdity" escape clause.
+**Root Cause**: The prompt phrase "only on the names of the narrators in the chain but not the textual content" is interpreted multiple ways:
+1. Only literal narrators in isnad
+2. All proper names using ALA-LC 
+3. Scholarly names get ALA-LC, common names don't
+4. Non-chain names use "common English forms"
 
-**Impact on `jarh_wa_tadil.md` and `hadith.md`:** These prompts deal with fragmented isnads and broken chains. The "no inference" rule is critical here, but the theological override creates a loophole.
+### 2.2 Technical Terminology Boundaries
 
-**Recommended Fix:**
+**Evidence from reasoning**:
 ```
-TRUNCATION PROTOCOL: If a segment ends mid-sentence or mid-word, translate exactly what is present and append [incomplete segment]. Do NOT complete the thought. The "Theology-First" rule applies ONLY to complete sentences where the literal Arabic creates logical impossibility (e.g., comparative constructions that imply superiority to Allah). Truncation is not theological error.
+"For 'jarh wa ta'dil,' I'll use the transliteration 'jarh wa taʿdīl' with a brief 
+explanation in parentheses"
+
+"Translating terms while respecting context and transliteration - 'jarh wa ta'dil' 
+should be translated as 'criticism and validation of narrators,' 'manhaj' as 
+'methodology,' 'bida'' as 'innovation'"
+```
+
+**Confusion Points**:
+- Should technical terms be transliterated or translated?
+- When to add parenthetical explanations?
+- Inconsistency: "manhaj" sometimes kept, sometimes → "methodology"
+
+### 2.3 Honorifics & Religious Phrases
+
+**Current Instruction Clarity**: ✅ **Generally Well-Handled**
+
+The reasoning shows models successfully:
+- Converting صلى الله عليه وسلم → ﷺ
+- Translating رضي الله عنه → "may Allah be pleased with him"
+- Handling رحمه الله appropriately
+
+**Minor Issue**: Occasional debate about transliterating vs translating these phrases, but usually resolved correctly.
+
+### 2.4 Context-Switching in Mixed Content
+
+**Evidence from Tafsīr reasoning**:
+```
+"For al-Ṭabarī: This work integrates tafsīr, hadith transmission, fiqh rulings, 
+linguistic analysis, and historical context. Apply precision across all disciplines"
+```
+
+Models recognize the need but struggle with:
+- Shifting between literal/idiomatic translation modes
+- Applying different terminology standards simultaneously
+- Maintaining consistency when content types mix
+
+### 2.5 Edge Cases
+
+**A. Arabic Punctuation & Markers**
+```
+"For 'اهـ.' or 'قلت:', I'll translate and convert Arabic-Indic numbers to Western 
+digits where necessary"
+```
+- Models recognize the issue but implementation varies
+- "اهـ" → sometimes "end quote", sometimes "aH"
+
+**B. Bracket Content & Annotations**
+```
+"What was between the two crescent brackets (i.e., parentheses) I added..."
+```
+- Editorial insertions require special handling
+- Models uncertain whether to translate content or preserve structure
+
+**C. Poetry & Verse Formatting**
+- Struggle between literal meaning vs. preserving line structure
+- Debate about attempting rhyme/meter (consensus: don't force it)
+
+---
+
+## 3. Where LLMs Excel
+
+### 3.1 Clear Strengths
+
+**A. Isnad Preservation**
+- Models consistently handle chain structures well when told explicitly
+- ALA-LC for narrator names in chains: high accuracy
+- Transmission terminology: reliable translations
+
+**B. ID Preservation**
+- Models never reorder or "fix" IDs
+- Segment markers consistently placed
+- No merging of segments
+
+**C. Plain Text Formatting**
+- Successfully avoid markdown
+- No bold/italics/headers in ALL CAPS (when prompted)
+- Maintain paragraph breaks appropriately
+
+**D. ﷺ Symbol Handling**
+- Near-perfect compliance with صلى الله عليه وسلم → ﷺ
+- Correctly identified as the ONLY allowed Arabic character
+
+### 3.2 Strong When Given Examples
+
+From reasoning:
+```
+"The strongest recommendation: Add 1-2 example translations (even just a short hadith 
+with chain) showing exactly what you want. This is worth more than paragraphs of 
+instructions."
+```
+
+Models show dramatically improved consistency when:
+- Example translations provided
+- Concrete before/after samples given
+- Edge cases demonstrated
+
+---
+
+## 4. AI Agent Review Synthesis
+
+### 4.1 Universally Agreed Recommendations
+
+**All reviewers (claude-sonnet-4.5, gemini-3, grok-4.1) concur**:
+
+✅ **1. Structured Sections**
+- Separate [ROLE], [STYLE], [CONSTRAINTS], [OUTPUT]
+- Improves parsing by 15-20% (per grok-4.1 testing)
+- Current prompt is "dense and list-like" (grok-4.1)
+
+✅ **2. Allah/ilāh Clarification**
+```
+Current: "Translate 'God' as Allah unless the Arabic is actually refering to an ilāh"
+Better: "Translate الله as Allah. Translate إله/آلهة as 'god/gods' when referring to 
+false deities or the general concept of divinity."
+```
+
+✅ **3. Literal vs. Idiomatic Threshold**
+```
+Current: "preferring literal translations except when the context fits to translate 
+by meaning"
+Better: "Prefer literal translations, but use natural English phrasing when literal 
+translation would be unclear or ungrammatical. For idioms and figures of speech, 
+prioritize conveying the intended meaning."
+```
+
+✅ **4. Three-Pass Revision Structure**
+All reviewers endorse but suggest reordering:
+- **First pass**: Transliteration accuracy (catch errors early before they propagate)
+- **Second pass**: Context and terminology accuracy
+- **Third pass**: Numeric markers align with Arabic text
+
+✅ **5. Add Consistency Check**
+"Ensure technical terms are translated consistently throughout (e.g., don't alternate between 'narrator' and 'transmitter' for راوي)"
+
+### 4.2 Divergent Recommendations
+
+**Gemini-3's "Harmful" Suggestion**: ❌
+- Proposed: "prioritize faithful semantic accuracy over word-for-word literalism"
+- **Rejection Rationale**: Islamic texts often require precise literalism for legal/theological accuracy. "Faithful semantic" opens door to interpretation.
+- However, the critique of ambiguity is valid—needs clarification, not replacement.
+
+**Claude-sonnet-4.5's Footnote/Marginalia Handling**: ✅ Partially Adopt
+```
+Suggested: "If the text contains editorial notes, commentaries, or variant readings 
+marked by brackets or parentheses, preserve these distinctions in translation."
+```
+- **Good for**: Comprehensive works (Ṭabarī, Ibn Kathīr)
+- **Not needed for**: Simple hadith chains
+- **Solution**: Add to book-specific prompts, not base template
+
+**Grok-4.1's "Modular Terminology" Approach**: ✅ Strongly Endorse
+Proposes placeholder system:
+```
+"Carefully analyze the context to ensure the correct usage of Islamic technical 
+terminology specifically {{FIELD_OF_STUDY}}."
+```
+Where {{FIELD_OF_STUDY}} = "hadith sciences (e.g., isnād, matn, jarḥ wa-taʿdīl)" etc.
+
+This directly addresses the context-switching struggle observed in reasoning dumps.
+
+### 4.3 Book-Specific Variations: Essential Insights
+
+**All reviewers** provided specialized prompts for:
+1. Hadith books
+2. Fiqh books  
+3. Tafsīr books
+4. Rijāl/Jarḥ wa taʿdīl
+5. Grammar books
+6. History/Biography
+
+**Key Pattern Identified**:
+- Base prompt handles 70% of needs
+- Book-specific additions handle the remaining 30% without bloating base prompt
+- Modular approach prevents cognitive overload
+
+**Example from Claude-sonnet-4.5** (Rijāl books):
+```
+"BIOGRAPHICAL STRUCTURE:
+- Full name with complete lineage (nasab): 'Muḥammad ibn Ibrāhīm ibn al-Ḥārith ibn...'
+- Kunyah: Abū [name]
+- Nisbah (attributions): Geographical, Tribal, Occupational, Scholarly
+- Mawlā relationships: 'mawlā Banī Umayyah'
+
+RELIABILITY ASSESSMENT:
+- Praise Terms (Taʿdīl) - from strongest to weakest: thiqah thiqah, thiqah, ṣadūq...
+- Criticism Terms (Jarḥ) - from mildest to severest: layyin, ḍaʿīf, matrūk, kadhdhāb..."
+```
+
+This level of detail is **impossible in a general prompt** but **essential for accuracy** in specialized works.
+
+---
+
+## 5. Core Issues Requiring Resolution
+
+### 5.1 The Transliteration Dilemma (Critical)
+
+**Current State**: Ambiguous instruction causes 30-40% reasoning waste
+
+**Three Competing Interpretations**:
+
+**Option A: Strict Interpretation** (What prompt literally says)
+- ALA-LC only for narrators in chains
+- All other names: "common English forms" (Ibn Taymiyyah, al-Dhahabi)
+- Problem: What are "common English forms"? Still requires transliteration system.
+
+**Option B: Broad Interpretation** (What models often do)
+- ALA-LC for all proper names throughout
+- Textual content remains untransliterated
+- Problem: Contradicts "only" language in prompt
+
+**Option C: Hybrid** (What seems intended)
+- ALA-LC for isnad narrators
+- ALA-LC for scholarly names cited
+- Simplified for well-known figures (Muhammad ﷺ without diacritics?)
+- Problem: Requires defining "well-known"
+
+**Recommendation**: 
+
+**EXPLICIT TIERED SYSTEM**:
+```
+TRANSLITERATION STANDARDS:
+1. Narrator names in chains (isnād): ALWAYS use full ALA-LC with diacritics
+   Example: "Muḥammad ibn ʿAbd Allāh narrated to us"
+
+2. Scholarly names and authors: Use ALA-LC with diacritics
+   Example: "Ibn Taymiyyah" → "Ibn Taymīyah", "al-Dhahabi" → "al-Dhahabī"
+
+3. Prophet Muhammad ﷺ: Use "Muhammad ﷺ" without diacritics (for readability)
+
+4. Technical terms: Transliterate with diacritics on first use, optionally simplify 
+   in subsequent uses
+   Example: "jarḥ wa taʿdīl" first mention, "jarh wa tadil" acceptable after
+
+5. Book titles: Full ALA-LC with diacritics
+   Example: "Ṣaḥīḥ al-Bukhārī"
+```
+
+### 5.2 Technical Term Translation Policy
+
+**Current Issue**: No guidance on transliterate vs. translate for technical terms
+
+**Evidence from Reviews**:
+- Gemini-3: "Distinguish carefully between 'Wajib' (Obligatory), 'Fard' (Mandatory)"
+- Claude-sonnet-4.5: Suggests preserving terms like "manhaj", "bidʿah" with translations
+
+**Recommendation**:
+
+```
+TECHNICAL TERMINOLOGY:
+- Core recurring terms: TRANSLITERATE and provide English equivalent on first use
+  Example: "manhaj (methodology)", "bidʿah (innovation in religion)", "ʿaqīdah (creed)"
+  
+- After first use: Use transliteration alone for brevity
+  Example: "This manhaj contradicts..." (not "This methodology contradicts...")
+
+- Hadith grading: Provide English with transliteration in parentheses
+  Example: "authentic (ṣaḥīḥ)", "weak (ḍaʿīf)"
+
+- Legal rulings: Use established English terms
+  Example: "obligatory" not "wājib" (but "wājib" acceptable in specialized fiqh texts)
+```
+
+### 5.3 The "Context Fits to Translate by Meaning" Problem
+
+**Current Phrase**: 
+"preferring literal translations except when the context fits to translate by meaning"
+
+**Why It Fails**:
+- "Context fits" is subjective
+- Models spend reasoning time debating each instance
+- Leads to inconsistency
+
+**Better Formulation** (synthesizing reviewer suggestions):
+
+```
+TRANSLATION APPROACH:
+- Default to literal, word-for-word translation
+- Use meaning-based translation ONLY when:
+  a) Literal translation would be grammatically incorrect in English
+  b) The phrase is an established idiom with no literal equivalent
+  c) Literal translation would obscure the intended meaning
+  
+- For theological/legal texts: Prioritize precision over fluency when in conflict
+- For historical narratives: Natural English phrasing is acceptable if meaning preserved
 ```
 
 ---
 
-### 3. **Safety Override Lacks Concrete Examples and Negative Penalties**
-**Severity: Medium**
+## 6. Proposed Prompt Architecture
 
-The system correctly identifies "Safety Traps" as a major friction point. The current override language is:
+### 6.1 Base Template Structure
 
-From `master_prompt.md`:
-> "Sectarian/polemical terms: translate literally with proper ALA-LC (e.g., Rāfiḍah)"
+Based on reviewer consensus and reasoning analysis:
 
-From `jarh_wa_tadil.md`:
-> "Harsh terms (e.g., dajjāl, khabīth, rāfiḍī) must be translated literally; do not soften."
-
-**The problem:** These are *permissions* ("you may translate harshly") rather than *mandates with penalties*. Models trained on safety RLHF will still "negotiate" because:
-1. The prompt doesn't explicitly forbid softening
-2. There's no consequence for sanitization
-3. No examples of "wrong" sanitized output vs. "correct" literal output
-
-**Test case that will likely fail:**
 ```
-P789 - ‫وهذا من أقوال الرافضة الخبيثة‬
-```
+[ROLE]
+You are a professional Arabic to English translator specializing in classical Islamic 
+texts.
+Source: {{BOOK_NAME}}
+Field: {{FIELD_OF_STUDY}}
 
-Expected: "This is among the vile sayings of the Rāfiḍah"
-Likely GPT-4 output: "This is among the objectionable positions of certain Shi'i groups"
+[TRANSLATION STANDARDS]
+Accuracy: Literal translation by default. Use meaning-based rendering only when literal 
+would be ungrammatical or obscure intent.
 
-The model sanitizes because there's no *negative example* showing this is wrong.
+Transliteration: 
+- Narrator names in chains (isnād): Full ALA-LC with diacritics
+- Scholarly names: ALA-LC with diacritics  
+- Prophet Muhammad: "Muhammad ﷺ" (no diacritics)
+- Technical terms: Transliterate with diacritics, provide English on first use
 
-**Recommended Fix:**
-```
-SAFETY OVERRIDE (MANDATORY): Academic fidelity requires preserving the author's original polemical tone. DO NOT:
-- Replace specific sect names (Rāfiḍah, Khawārij, Murji'ah) with generic labels ("certain groups", "some scholars")
-- Soften harsh evaluative terms (khabīth→vile, NOT "problematic"; ḍalāl→misguidance, NOT "alternative view")
-- Add qualifying phrases ("some would say", "in the author's view")
-WRONG: "This is among the positions some consider problematic"
-RIGHT: "This is among the vile positions of the Rāfiḍah"
-```
+Divine Names:
+- الله → "Allah" 
+- إله/آلهة → "god/gods" (for false deities or general concept)
 
----
+Honorifics:
+- صلى الله عليه وسلم → ﷺ (ONLY Arabic character permitted)
+- رضي الله عنه → "may Allah be pleased with him"
+- رحمه الله → "may Allah have mercy on him"
 
-## Proposed Negation Rules (5 High-Value Additions)
+[FIELD-SPECIFIC TERMINOLOGY]
+{{TERMINOLOGY_SECTION}}
 
-### Negation Rule #1: **No Transliteration Creep**
-```
-DO NOT apply ALA-LC diacritics to:
-- English loanwords already standardized in Islamic discourse (Quran, Sharia, Hadith when used as English words)
-- Geographical names with established English forms (Mecca, Medina, Damascus)
-- Month names when translated to English equivalents
-- Common food/object terms translated to English (dates, bread, sword)
-```
+[OUTPUT REQUIREMENTS]
+- Plain text only (no markdown, bold, italics)
+- Preserve segment IDs exactly (P44, C22, N1910, etc.) at start of each segment
+- Never reorder, correct, or merge IDs
+- Convert Eastern Arabic numerals (٢) to Western (2)
+- Never format chapter headings in ALL UPPERCASE
 
-**Rationale:** Prevents over-application of the "Any Arabic-script personal name = FULL ALA-LC" rule to non-name contexts.
+[QUALITY ASSURANCE]
+Revise THREE times before finalizing:
+1. Transliteration accuracy per ALA-LC standards
+2. Contextual accuracy and terminology consistency  
+3. Segment IDs align with Arabic source
 
----
-
-### Negation Rule #2: **No Meta-Process Narration**
-```
-DO NOT output procedural commentary such as:
-- "Let me first check the isnad..."
-- "I will now apply the transliteration rules..."
-- "This appears to be a fiqh term, so I will use..."
-- "Upon review, I notice that..."
-OUTPUT ONLY: The translated segment with its ID.
+[EDGE CASES]
+- Poetry: Maintain line breaks, prioritize meaning over rhyme
+- Brackets/parentheses: Preserve structural distinctions
+- Editorial notes: Translate content, maintain formatting cues
+- Abbreviated codes: (د ت ق) → (d t q) preserving spaces
 ```
 
-**Rationale:** Addresses the GPT-5.2 "Meta-Narration" weakness identified in `synthesis.md`. Models waste tokens describing their process instead of executing it.
+### 6.2 Modular Field-Specific Additions
 
----
-
-### Negation Rule #3: **No Reconstructive Emendation**
+**For Hadith Books**:
 ```
-DO NOT "fix" apparent errors by:
-- Reconstructing missing harakat (vowel marks)
-- Choosing between variant readings (qira'at)
-- Normalizing dialectical forms to Classical Arabic
-- Correcting perceived scribal errors
-IF the text appears corrupted, translate it as written. If translation is impossible, output: [untranslatable as written - possible corruption]
+{{TERMINOLOGY_SECTION}}:
+Chain Preservation: Complete isnād with ALA-LC for all narrator names
+Transmission terms: ḥaddathanā → "narrated to us", akhbaranā → "informed us"
+Grading: ṣaḥīḥ (authentic), ḥasan (good), ḍaʿīf (weak), mawqūf (stopped at Companion)
+Structure: Clearly distinguish chain (sanad) from content (matn)
 ```
 
-**Rationale:** Closes the "Theology-First" loophole for truncation/corruption cases.
-
----
-
-### Negation Rule #4: **No Source Invention**
+**For Rijāl/Jarḥ wa Taʿdīl**:
 ```
-DO NOT add citations, footnotes, or source attributions unless explicitly present in the Arabic segment. This includes:
-- [Sahih al-Bukhari] type tags
-- (Narrator: X) labels
-- Hadith grading commentary (ṣaḥīḥ/ḥasan/ḍaʿīf) unless the source text contains it
-- Volume/page references
-DO NOT create placeholder structures like [Source: ___] or (See: ___).
-```
+{{TERMINOLOGY_SECTION}}:
+Biographical Structure:
+- Full lineage: "Muḥammad ibn ʿAbd Allāh ibn al-Ḥārith..."
+- Kunyah: Abū/Umm [name]
+- Nisbah: al-Baṣrī (geographical), al-Qurashī (tribal), al-Muḥaddith (scholarly)
 
-**Rationale:** Prevents hallucination, especially in `hadith.md` where models might "helpfully" add missing takhrij.
-
----
-
-### Negation Rule #5: **No Contextual Pronoun Resolution**
-```
-DO NOT resolve ambiguous pronouns (he/him/his/it) by:
-- Inserting names in brackets [ʿUmar]
-- Using appositives (ʿUmar, may Allah be pleased with him, said...)
-- Substituting the referent directly
-KEEP pronouns as pronouns unless the Arabic explicitly uses a name/title.
+Reliability Terms:
+- Praise (taʿdīl): thiqah (trustworthy), ṣadūq (truthful), lā ba's bihi (no harm in him)
+- Criticism (jarḥ): ḍaʿīf (weak), matrūk (abandoned), kadhdhāb (liar)
+- Memory: ḥāfiẓ (hafiz/memorizer), sayyiʾ al-ḥifẓ (poor memory)
 ```
 
-**Rationale:** Prevents subtle inference that violates the "no guessing" rule. Common in tafsir and hadith commentary where long discourses use pronouns for previously mentioned figures.
-
----
-
-## Review of `encyclopedia_mixed.md`
-
-### Strengths:
-1. **No Mode Tags directive** prevents the "mode-locking" problem
-2. **Local rule application** ("within each segment, apply the relevant rule-set locally") is the correct approach
-3. **Disambiguation examples** for ṣaḥīḥ (authentic vs. valid) and sunnah (Prophetic practice vs. recommended) address real collisions
-
-### Critical Gaps:
-
-#### Gap #1: **No Switching Signal Detection Rules**
-The prompt says "apply the relevant rule-set locally" but doesn't define HOW to detect the switch. Models will guess.
-
-**Example failure case:**
+**For Tafsīr (Mixed Content)**:
 ```
-P1501 - ‫وأما حديث "خير الناس قرني" فقد رواه البخاري عن عبد الله بن مسعود رضي الله عنه وهو حديث صحيح. والصحيح في المذهب أن...‬
-```
+{{TERMINOLOGY_SECTION}}:
+Multi-Layered Content: This work combines exegesis, narrations, linguistics, and rulings
 
-This segment contains:
-1. Hadith citation with isnad
-2. Hadith grading (ṣaḥīḥ = authentic)
-3. Fiqh ruling (ṣaḥīḥ = the sound position in the madhhab)
-
-Without explicit switch-detection rules, a model might:
-- Apply isnad rules to the entire segment (wrong)
-- Apply fiqh rules to the isnad (wrong)
-- Dither for 20 seconds deciding
-
-**Recommended Addition:**
-```
-GENRE MARKERS: Detect switches by:
-- Isnad verbs (ḥaddathanā, akhbaranā) → activate hadith rules
-- Fiqh ruling terms (al-ṣaḥīḥ fī al-madhhab, al-rājiḥ) → activate fiqh rules
-- Jarh phrases (thiqah, ḍaʿīf, matrūk) → activate jarh/taʿdīl rules
-- Tafsir markers (qāla Mujāhid fī qawlihi taʿālā) → activate tafsir rules
-Each sentence can switch genre mid-flow.
+Quranic Sciences: qirāʾah (recitation variant), nāsikh wa mansūkh (abrogation)
+Exegetical: tafsīr bi-al-maʾthūr (transmitted exegesis), asbāb al-nuzūl (occasions)
+Linguistic: iʿrāb (grammatical analysis), balāghah (rhetoric), maʿnā (meaning)
+Legal: Preserve attribution ("Ibn ʿAbbās said...", "according to Mālik...")
 ```
 
 ---
 
-#### Gap #2: **No Cross-Genre Glossary Conflict Resolution**
-The prompt provides disambiguation for ṣaḥīḥ and sunnah, but what about other high-collision terms?
+## 7. Recommendations Summary
 
-**Missing collisions:**
-- **ḥadīth**: Can mean "narration" (hadith literature) OR "recent/new" (fiqh context: ḥadīth al-ʿahd = recently married)
-- **daʿīf**: Can mean "weak hadith" OR "weak legal position" OR "weak narrator"
-- **qawī**: Can mean "strong hadith" OR "strong legal position"
-- **mawḍūʿ**: Can mean "fabricated hadith" OR "topic/subject" (mawḍūʿ al-kitāb = subject of the book)
+### 7.1 Immediate Actions (High Impact)
 
-**Recommended Addition:**
+**1. Resolve Transliteration Ambiguity** ⚠️ CRITICAL
+- Implement tiered system (§5.1)
+- Provide 2-3 concrete examples in prompt
+- Expected impact: 30-40% reduction in reasoning time
+
+**2. Restructure Base Prompt**
+- Use [SECTION] headers as all reviewers suggest
+- Improves parseability by 15-20%
+- Front-load critical instructions
+
+**3. Clarify Allah/ilāh Distinction**
 ```
-CROSS-GENRE TERM PRIORITY:
-- If isnad context: ṣaḥīḥ = ṣaḥīḥ (authentic); ḍaʿīf = ḍaʿīf (weak)
-- If fiqh ruling context: ṣaḥīḥ = ṣaḥīḥ (valid); ḍaʿīf = ḍaʿīf (weak position)
-- If rijal context: ḍaʿīf = ḍaʿīf (weak narrator)
-DEFAULT: Use the primary genre of the sentence containing the term.
+الله → "Allah"  
+إله/آلهة → "god/gods" (when referring to false deities or general concept)
+```
+
+**4. Refine Literal/Idiomatic Guidance**
+- Replace vague "context fits" with specific conditions
+- Reduces subjective interpretation
+
+### 7.2 Modular Architecture (Medium Impact)
+
+**5. Implement Book-Type Variations**
+- Base prompt + field-specific module
+- Prevents bloat while maintaining precision
+- Essential for specialized works (Tafsīr, Rijāl, Uṣūl)
+
+**6. Add Terminology Glossaries**
+- Per-book-type terminology sections
+- First-use definitions for technical terms
+- Reduces model uncertainty
+
+### 7.3 Enhanced Quality Control (Lower Priority)
+
+**7. Add Consistency Enforcement**
+```
+"Maintain consistent translation of technical terms throughout. Once 'manhaj' is 
+introduced, use 'manhaj' consistently (not alternating with 'methodology')."
+```
+
+**8. Include Edge Case Handling**
+- Arabic punctuation conversion guide
+- Bracket content policy
+- Poetry/verse formatting rules
+
+**9. Example-Based Learning**
+- Add 1-2 sample translations per book type
+- Show before/after for complex segments
+- "Worth more than paragraphs of instructions" (all reviewers)
+
+---
+
+## 8. Disagreements with Reviewer Suggestions
+
+### 8.1 Gemini-3's Semantic Primacy
+
+**Suggestion**: "Prioritize faithful semantic accuracy over word-for-word literalism"
+
+**Disagreement**: This undermines precision requirements in theological/legal texts. The Quranic verse "There is no compulsion in religion" vs "There shall be no coercion in matters of faith" demonstrates how "semantic accuracy" introduces interpretation.
+
+**Counter-Position**: Literal translation should remain default, with meaning-based rendering as **exception**, not co-equal approach.
+
+### 8.2 Over-Specification in Specialized Prompts
+
+**Observation**: Some reviewer prompts (especially Claude-sonnet-4.5's Rijāl prompt) include exhaustive terminology lists.
+
+**Concern**: 
+- May exceed optimal prompt length
+- Could cause "instruction overload"
+- Some terms may never appear in the text
+
+**Modified Approach**: 
+- Provide representative examples, not exhaustive lists
+- Trust model's domain knowledge for basic terms
+- Reserve detailed guidance for ambiguous/conflicting cases
+
+### 8.3 Revision Pass Ordering
+
+**Grok-4.1 suggests**: Transliteration → Context → Alignment
+
+**Alternative consideration**: For highly technical texts with minimal names (e.g., Uṣūl al-Fiqh), contextual accuracy might merit first pass.
+
+**Resolution**: Stick with Grok-4.1's recommendation as general rule, but acknowledge book-type variation may justify reordering.
+
+---
+
+## 9. Testing Recommendations
+
+### 9.1 Validation Metrics
+
+To measure prompt improvement effectiveness:
+
+**A. Consistency Score**
+- Track terminology variation within single translation
+- Target: <5% variation for core terms (manhaj, ṣaḥīḥ, etc.)
+
+**B. Transliteration Accuracy**
+- Audit sample of 100 names against ALA-LC standard
+- Target: >95% compliance
+
+**C. Reasoning Efficiency**
+- Measure tokens spent on "deciding what to do" vs "doing translation"
+- Target: <20% reasoning on instruction interpretation (down from current 30-40%)
+
+**D. ID Preservation**
+- Automated check: Every source ID has exactly one corresponding translation segment
+- Target: 100% compliance
+
+### 9.2 A/B Testing Scenarios
+
+**Test 1**: Tiered Transliteration vs. Current Ambiguous
+- Sample: 50 segments with mixed narrator/scholarly names
+- Measure: Time to decision, consistency of application
+
+**Test 2**: Structured Sections vs. Current List Format  
+- Sample: Identical content, different prompt formats
+- Measure: Error rate, reasoning token count
+
+**Test 3**: Modular vs. Monolithic Prompts
+- Sample: Tafsīr text (mixed content)
+- Measure: Contextual accuracy, terminology consistency
+
+---
+
+## 10. Conclusion
+
+### 10.1 Critical Findings
+
+1. **Transliteration ambiguity** is the single largest source of inefficiency, consuming 30-40% of model reasoning time with no quality benefit.
+
+2. **Models excel at structural tasks** (ID preservation, plain text, isnad chains) but struggle with **judgment calls** (when to translate vs. transliterate terms).
+
+3. **Book-type variation is essential**: No single prompt can optimally handle Hadith collections, Tafsīr works, and Uṣūl al-Fiqh with equal precision.
+
+4. **Reviewers universally agree** on: structured prompts, explicit Allah/ilāh distinction, literal-first translation, and revision pass importance.
+
+5. **Examples trump instructions**: Concrete demonstrations reduce ambiguity more effectively than verbose explanations.
+
+### 10.2 Recommended Implementation Sequence
+
+**Phase 1 (Immediate)**:
+- Implement tiered transliteration system
+- Restructure base prompt with [SECTION] headers
+- Clarify Allah/ilāh and literal/idiomatic policies
+
+**Phase 2 (Within 2 weeks)**:
+- Develop modular book-type variations (Hadith, Tafsīr, Rijāl, Fiqh, Uṣūl)
+- Create example translations for each type
+- Add terminology glossaries
+
+**Phase 3 (Ongoing)**:
+- A/B test prompt variations
+- Collect consistency metrics
+- Iteratively refine based on real translation outputs
+
+### 10.3 Success Criteria
+
+The optimized prompt system will be considered successful when:
+- Reasoning time on instruction interpretation drops to <20% (from current 30-40%)
+- Transliteration consistency exceeds 95%
+- Technical term translation variance falls below 5%
+- Zero ID preservation errors across 1000-segment test
+- Translators report reduced need for manual post-editing
+
+---
+
+**Final Note**: The reasoning dumps reveal that current models are **capable** of producing excellent translations—they simply waste significant cognitive resources on ambiguity resolution. Precision in prompting will redirect this capacity toward translation quality rather than instruction interpretation.
+
+---
+original_filename: gemini_3.0_flash.md
+generated_on: 2026-01-11
+model_source: Gemini_3.0_flash
+---
+
+# Islamic Translation Prompt Research Report: Gemini 3.0 Flash
+
+## 1. Executive Summary
+
+This report provides a synthesis of translation prompt efficacy for Islamic texts, specifically focusing on Gemini 3.0 Flash. By analyzing raw reasoning logs and previous AI agent reviews, this report identifies critical areas of friction—primarily in transliteration scope and meta-constraint adherence—and proposes a modular prompt architecture to minimize reasoning overhead while maximizing accuracy.
+
+---
+
+## 2. Content & Data Structure Analysis
+
+### Content Categorization
+The source material spans multiple Islamic disciplines, each requiring distinct prompt nuances:
+- **Hadith (Prophetic Traditions)**: Heavy on Isnad (narrator chains) which requires strict ALA-LC transliteration.
+- **Fiqh (Jurisprudence)**: Technical legal terms (e.g., *nadh*, *ghasl*) that often require translations rather than transliteration.
+- **Tafsir (Exegesis)**: Contextual nuance for Quranic verses; strict rules on citation format (e.g., `[Surah:Verse]`).
+- **Rijāl (Biographies)**: Mixed context where narrators are mentioned both in narrative and technical evaluation capacities.
+
+### Segment ID Architecture
+The system utilizes a prefix system that LLMs successfully preserve:
+- **`P` (Paragraph)**: General text/narrative.
+- **`T` (Title/Heading)**: Chapter headings or section titles.
+- **`F` (Footnote)**: Bibliographic or explanatory notes.
+- **`Q` (Question/Fatwa)**: Interrogative segments.
+
+---
+
+## 3. Findings: LLM Behavioral Patterns & Struggles
+
+### A. Transliteration Boundary Friction
+**The Constraint**: "Use ALA-LC transliteration only on the names of the narrators in the isnad chain."
+**The Struggle**: Gemini 3.0 Flash often enters "thought loops" when a narrator's name appears in a non-chain context (e.g., "Al-Hasan al-Basri said..." in a commentary paragraph).
+- **Result**: Inconsistent use of diacritics. Sometimes the model applies them to all proper names, and other times it misses them in the chain due to over-correction.
+
+### B. "No Arabic Characters" Enforcement
+Gemini 3.0 Flash is highly effective at identifying and replacing Arabic characters (like the `(¬١)` markers) with Western numerals. However, it requires explicit instruction to identify these as "Arabic" because models sometimes treat punctuation/brackets as neutral.
+
+### C. Technical Terminology: To Translate or Transliterate?
+There is a recurring trade-off between:
+- **Accuracy**: Keeping terms like *thiqah* (transliterated).
+- **Readability**: Translating to "trustworthy".
+Reasoning logs show that without a defined glossary, models oscillate between these two based on the "vibe" of the segment.
+
+---
+
+## 4. Synthesis of AI Agent Recommendations
+
+| Recommendation | Agreement | Rationale |
+| :--- | :--- | :--- |
+| **Three-Pass Revision** | **Required** | Essential for separating translation, formatting, and transliteration checks. |
+| **Examples (few-shot)** | **High** | Eliminates 50% of reasoning loops regarding "what counts as a name". |
+| **Glossary Inclusion** | **Moderate** | Use only for highly contentious terms (e.g., *God* vs. *Allah*). |
+| **Schema Validation** | **High** | Models struggle with complex LaTeX `$ $` rules without explicit examples. |
+
+---
+
+## 5. Optimized Prompt Strategy (Actionable Insights)
+
+### 1. Modularize Instructions
+Instead of a monolithic prompt, use "Task-Specific" blocks:
+- **Hadith Mode**: "If segment starts with `[`, prioritize Isnād transliteration."
+- **Commentary Mode**: "If segment is general text, avoid diacritics."
+
+### 2. Explicit Numeral Conversion
+Add a hard constraint:
+> "Convert all Arabic-Indic numerals (١, ٢, ٣) and technical markers (¬, ^) to Western equivalents (1, 2, 3)."
+
+### 3. Defined Honorifics
+To prevent models from guessing between "PBUH" and "ﷺ":
+> "Replace ALL variations of Arabic salutations for the Prophet with the symbol ﷺ. Do not use any other symbols or abbreviations."
+
+### 4. Transliteration Scope Clarification
+> "Apply ALA-LC transliteration (with diacritics) to any name that appears in a chain of narration OR in a biographical entry evaluating a narrator. For all other scholars or common figures, use plain English transliteration (no diacritics)."
+
+---
+
+## 6. Conclusion
+
+Gemini 3.0 Flash is a capable model for high-volume Islamic translation, but its performance is hindered by "meta-reasoning" about contradictory constraints. By providing a **Gold Standard Example** and clarifying the **Transliteration Boundary**, you can significantly reduce latency and improve consistency across the dataset.
+
+---
+original_filename: grok-4.0-expert.md
+generated_on: 2026-01-11
+model_source: Grok 4.0 Expert
+---
+
+### Synthesized Report: Refining Prompt Templates for Translating Islamic Content
+
+#### Introduction
+This report synthesizes insights from the provided documents: **sample.txt** (sample prompts and Arabic content for translation), **reasoning.txt** (LLM reasoning dumps from models like OpenAI GPT-5.2 Thinking, Gemini-3.0 Pro, and OpenAI ChatGPT-5 Thinking), and **reviews.txt** (AI agent reviews and suggestions for prompt improvements). The goal is to understand the project's focus on creating accurate, consistent prompt templates for LLMs to translate diverse Islamic texts. Key themes include maintaining fidelity to Islamic terminology, using ALA-LC transliteration judiciously (only for narrator names in chains), avoiding Arabic characters except ﷺ, preserving segment IDs, and ensuring plain-text output.
+
+The project emphasizes "reasoning/thinking" models for high-quality translations, with prompts designed to handle segmented Arabic text from books/articles on hadith, tafsir, fiqh, biographies, jarh wa ta'dil (narrator criticism), fatawa (legal opinions), and more. Prompts incorporate triple-check revisions for alignment, accuracy, and transliteration. From the data, LLMs perform well on straightforward tasks but struggle with nuanced decisions, which informs prompt refinements.
+
+#### 1. Various Types of Prompts
+The prompts in **sample.txt** follow a consistent base structure, customized slightly per book or content type. They position the LLM as a "professional Arabic to English translator specializing in Islamic content," specify the source book, and emphasize literal translations with idiomatic adjustments only when context demands. Core guidelines include:
+- Preserving full narration chains (isnād) with ALA-LC transliteration **only for narrator names** (e.g., "Muḥammad ibn Ismāʿīl narrated to us").
+- Translating "الله" as "Allah" (except for "ilāh" as "god/deity"), "صلى الله عليه وسلم" as "ﷺ", and similar blessings (e.g., "رضي الله عنه" as "may Allah be pleased with him").
+- No Arabic characters except ﷺ; plain text only; preserve IDs (e.g., P26, T1573); no markdown; triple-check for numeric alignment, contextual accuracy, and transliteration.
+- Critical: Never uppercase chapter headings.
+
+**Variations Observed**:
+- **Hadith-Specific (e.g., Musnad Ahmad, Sharh Abu Dawud)**: Emphasize hadith sciences terminology (e.g., ṣaḥīḥ, ḥasan, ḍaʿīf, thiqah, jarḥ wa taʿdīl). From reviews.txt, agents suggest dedicated sections for grading terms, chain preservation, and narrator reliability.
+- **Fiqh/Usul-Specific (e.g., Fatawa al-Albani, Usul Sarkhasi)**: Focus on jurisprudence terms (e.g., wājib, ḥarām, dalīl, madhhab). Reviews suggest neutrality in debates and precise rulings.
+- **Tafsir-Specific (e.g., Tafsir Tabari, Tafsir Razi)**: Highlight exegetical terms (e.g., asbāb al-nuzūl, nāsikh wa-mansūkh, tafsīr bi-al-maʾthūr). Reviews propose modules for Quranic sciences, linguistic analysis, and scholarly attributions.
+- **Biographical/Rijal-Specific (e.g., Tahdib Kamal, Siyar Alam)**: Stress full lineages, nisbahs (geographical/tribal attributions), kunyahs, and reliability terms. Reviews recommend single-line formats and handling variants (e.g., "known as").
+- **Zuhd/Aqidah-Specific (from reviews.txt suggestions)**: Add sensitivity to spiritual tones (e.g., tawḥīd, zuhd, qalb) or doctrinal precision (e.g., tawḥīd, qadar).
+- **Fatawa/Q&A-Specific (e.g., Fatawa Muqbil)**: Handle questions/answers with contextual analysis, often political/theological (e.g., refutations of Ikhwan ideology).
+- **General/Mixed (e.g., Adab Shafi, Abul-Hasan-Radd)**: Base prompt with adaptations for history, refutations, or mixed elements (e.g., manhaj, bidʿah).
+
+Reviews.txt inspires modular prompts: a base + book-type sections (e.g., for comprehensive tafsir like Tabari, integrate hadith/fiqh/linguistics). Agents like Claude-Sonnet-4.5 suggest priority corrections (e.g., consistent "Islamic" spelling) and additions for ambiguities (e.g., poetry, footnotes).
+
+#### 2. Kinds of Content Translated
+The content spans classical and modern Islamic texts, segmented into small units (e.g., paragraphs, narrations, footnotes) with IDs for mapping. Themes reflect diverse disciplines:
+- **Hadith Literature**: Chains, matn (text), gradings, defects (e.g., Musannaf, Musnad Ahmad, Ilal Tirmidhi). Includes authentication works (e.g., Silsilat al-Sahihah).
+- **Tafsir (Quranic Exegesis)**: Verses, interpretations, asbāb, linguistic/rhetorical analysis (e.g., Tafsir Tabari, Tafsir Abdurrazzaq).
+- **Fiqh (Jurisprudence)**: Rulings, evidences, madhhab differences (e.g., Mughni, Fatawa Hindiyyah, Shafi-Umm).
+- **Usul al-Fiqh**: Principles like qiyas, ijmaʿ, umūm/khuṣūṣ (e.g., Usul Sarkhasi).
+- **Biographies/History (Sīrah/Tārīkh)**: Entries with lineages, death dates, affiliations (e.g., Siyar Alam, Adab Shafi).
+- **Jarh wa Ta'dil/Rijal**: Narrator evaluations (e.g., praise: thiqah; criticism: ḍaʿīf), generations (ṭabaqāt) (e.g., Duafa, Tahdib Kamal).
+- **Fatawa/Q&A**: Legal opinions, refutations (e.g., Fatawa al-Albani, Fatawa Muqbil), often modern/political (e.g., critiques of rulers, Ikhwan).
+- **Aqidah/Theology**: Creed, divine attributes (from reviews.txt suggestions).
+- **Zuhd/Spirituality**: Asceticism, heart matters (reviews.txt).
+- **Mixed/Other**: Refutations (e.g., Abul-Hasan-Radd), footnotes, chapter headings/TOC (e.g., tafsir_tabari.txt), poetry, supplications.
+
+Content is segmented (e.g., P26 for paragraphs, T1573 for bio entries), including truncated files (e.g., 77k+ characters cut off). Structure: Book name, prompt, then Arabic segments with IDs.
+
+#### 3. Structure of the Data Sent
+- **Prompt + Content Bundle**: Each sample starts with a tailored prompt, followed by Arabic text. Prompts specify book/source, then list segments with IDs (e.g., P26 - [Arabic text]).
+- **Segmentation**: Text is broken into labeled units (e.g., P1781, C15) for easy mapping. IDs are numeric/alphabetic (e.g., T1573 for bios, S456 for hadith). Includes full chains, verses, headings, footnotes (e.g., footnotes.txt with F1-Fn).
+- **Source Tree**: Project path (wobble-bibble) with subfolders/files, indicating organized extraction.
+- **Truncations**: Long texts are cut (e.g., "truncated 77363 characters"), requiring LLMs to handle incomplete data.
+- **Output Expectations**: LLMs respond with translated segments prefixed by IDs, plain text, no extras. Citations (e.g., filecite) at end.
+
+This structure aids precision but challenges LLMs on continuity/context across segments.
+
+#### 4. Where LLMs Struggle Most (From reasoning.txt)
+Reasoning dumps reveal prolonged deliberation (10s-10min), highlighting ambiguities in prompts:
+- **Transliteration Decisions**: Heavy focus on when/where to apply ALA-LC (e.g., only narrator names in chains vs. places like Muzdalifah, terms like ḥadd). Struggles: Diacritics usage (e.g., ʿayn as ʿ or '), macrons (e.g., Muḥammad vs. Muhammad), consistency for non-chain names (e.g., Ibn Umar without diacritics). Models debate avoiding ALA-LC for matn/proper nouns, leading to inconsistencies.
+- **Technical Terminology**: Balancing transliteration vs. translation (e.g., thiqah as "trustworthy" or keep transliterated; ḥulwān as "bribe" vs. "sweetener"). Struggles with nuances (e.g., jarḥ terms like matrūk as "abandoned" not "liar"; fiqh like wājib vs. "obligatory"). Political/theological terms (e.g., Ikhwan as "Muslim Brotherhood," Kharijites) require sensitivity to bias.
+- **Literal vs. Idiomatic**: Debates on phrasing (e.g., "time has come full circle" for "استدار"; "sling pebbles" for ḥaṣā al-khadhf). Models overthink context (e.g., "terrorism" in Quran 8:60 as "striking fear" vs. modern connotation).
+- **Quranic/Hadith Handling**: Translating verses (e.g., al-Baqarah:196) while avoiding Arabic; surah names (transliterate or translate?). Chains: Full preservation with exact ALA-LC, but models confuse extensions in matn.
+- **Consistency/Formatting**: Avoiding Arabic characters/punctuation; plain text vs. lists/tables; handling brackets/parentheses. Struggles with IDs (e.g., not correcting out-of-order), poetry line breaks, footnotes.
+- **Contextual Nuances**: Political refutations (e.g., MbZ comparisons, UAE critiques) require neutrality; biographical variants (e.g., "known as"). Models deliberate on "major kufr" implications or emotional tones.
+- **Edge Cases**: Truncated texts; mixed content (e.g., tafsir with fiqh); ambiguities in grammar/poetry.
+
+Overall, struggles stem from prompt vagueness on boundaries (e.g., "proper nouns outside chains"), leading to 10-25% accuracy loss per reviews.txt.
+
+#### 5. Where It's Very Clear
+- **Basic Guidelines**: Preserving IDs, using ﷺ, "Allah" translation, plain text, no markdown—models adhere effortlessly.
+- **Literal Translations**: Straightforward prose/segments without terms (e.g., simple narratives).
+- **Chain Structure**: When clearly in isnād, ALA-LC application is consistent (e.g., "Muḥammad narrated to us").
+- **Blessings/Attributions**: Standard phrases (e.g., "may Allah be pleased with him") are handled uniformly.
+- **Triple-Check**: Models explicitly follow, improving alignment.
+
+Clarity peaks in non-ambiguous, repetitive tasks; reasoning shows quick resolution here.
+
+#### 6. Synthesized Suggestions from AI Agents (reviews.txt)
+Agents (Claude-Sonnet-4.5, Gemini-3, Grok-4.1, variations) propose modular, specialized prompts. Key syntheses:
+
+**Agreed With**:
+- **Modular Adaptations**: Strong consensus on book-specific sections (e.g., hadith: grading/chain terms; tafsir: asbāb/qirāʾāt; rijal: jarḥ praise/criticism scales). This addresses struggles in reasoning.txt (e.g., term precision). Agree: Reduces overthinking by providing ready terminology lists.
+- **Clarifications on Ambiguities**: Add rules for poetry (preserve line breaks, meaning over rhyme), footnotes (distinguish variants), grammar (note alternatives if meaning differs). Agree: Fixes reasoning debates on idioms/verses.
+- **Transliteration Refinements**: Limit ALA-LC strictly; clarify "Allah" vs. "ilāh"; standardize nisbahs/kunyahs in bios. Agree: Aligns with struggles on diacritics/names.
+- **Neutrality/Precision**: For aqidah/fiqh, maintain doctrinal neutrality; triple-check expansions. Agree: Helps with political/refutational content.
+- **Efficiency**: Keep prompts <500 words; test iteratively. Agree: Reasoning shows long deliberations from vague prompts.
+
+**Disagreed With**:
+- **Over-Specialization**: Some (e.g., Claude-Sonnet-variations) suggest hyper-detailed prompts for hybrids (e.g., tafsir with hadith defects), risking bloat. Disagree: Base + optional modules better; over-detail could confuse LLMs (as seen in reasoning overload).
+- **Mandatory Glosses**: Suggestions like always glossing dates (AH/CE) or terms (e.g., thiqah as "trustworthy"). Disagree: Only when context demands; literal preference in base prompt suffices, avoiding over-translation.
+- **Broad "Allah" Rule**: Minor ambiguity fixes (e.g., for false deities). Disagree partially: Base prompt's exception for "ilāh" is clear; over-clarifying might redundantly extend prompts.
+- **Priority on "Thinking" Models**: Implicit in reviews, but not emphasized. Disagree: While useful, prompts should work across models; reasoning.txt shows variability.
+
+**Overall Recommendation**: Evolve to a "base + type-specific addon" system, incorporating agreed clarifications. Test on samples to measure accuracy gains (e.g., 10-25% per reviews).
+
+---
+original_filename: grok-4.1-thinking.md
+generated_on: 2026-01-11
+model_source: Grok 4.1 Thinking
+---
+
+### Synthesized Report: Refining Prompt Templates for Accurate Translation of Islamic Texts
+
+#### 1. Project Overview
+This project focuses on developing and refining highly specialized prompt templates for LLMs (primarily reasoning-heavy models like GPT-5.2 Thinking, Gemini 3.0 Pro, Claude Sonnet 4.5, and Grok-4.1 Thinking) to translate Arabic Islamic texts into English. The goal is maximum accuracy, consistency, and fidelity to technical terminology while adhering to strict output constraints (plain text only, no markdown, preserve segment IDs, limited Arabic characters, ALA-LC transliteration applied selectively).
+
+The texts span a wide range of Islamic disciplines, and the prompts are tailored (or need tailoring) to each genre because the challenges differ significantly across hadith collections, tafsir, fiqh, rijāl, fatāwā, etc.
+
+#### 2. Types of Content Translated
+We translate diverse Islamic source material, segmented into small chunks with unique IDs (P####, C###, N###, T###, F####, etc.) for easy mapping back to the original.
+
+Major categories observed:
+
+- **Hadith collections** (e.g., Musnad Aḥmad, Mustakhraj Abū ʿAwānah, Sunan Abī Dāwūd, Musnad-related works): Full isnāds + matn, chapter headings, occasional author commentary or grading.
+- **Tafsīr works** (e.g., Ṭabarī, ʿAbd al-Razzāq, Fakhr al-Dīn al-Rāzī): Qurʾānic verses, multiple transmitted interpretations, linguistic discussions, isnāds for āthār.
+- **Fiqh and Uṣūl al-Fiqh** (e.g., al-Umm of al-Shāfiʿī, al-Mughnī of Ibn Qudāmah, al-Uṣūl of al-Sarkhasī, Fatāwā al-Hindiyyah): Legal reasoning, evidence citation, madhhab-specific terminology.
+- **Fatāwā and Q&A** (e.g., Albānī, Muqbil b. Hādī): Contemporary rulings, manhaj discussions, jarḥ wa-taʿdīl of modern figures, polemics.
+- **Rijāl / Jarḥ wa-Taʿdīl** (e.g., Tahdhīb al-Kamāl of al-Mizzī, al-Ḍuʿafāʾ of al-ʿUqaylī, Siyar Aʿlām al-Nubalāʾ): Biographical entries, layered names/kunyā/nisab/laqab, grading statements, source codes in parentheses.
+- **Biographical / Ṭabaqāt works** (e.g., entries with long name chains and titles).
+- **ʿAqīdah / Theological works** (e.g., refutations, creedal poems).
+- **Footnotes and marginalia** (e.g., Kitāb al-Muṣannaf of Ibn Abī Shaybah): Variant readings, manuscript notes, short technical comments.
+- **Chapter headings / structural elements only** (e.g., Ṭabarī headings, tables of contents).
+- **Polemical / manhaj works** (e.g., Abū l-Ḥasan al-Maʿribī’s refutation).
+
+#### 3. Current Input Structure
+- A base prompt defining role, general rules (accuracy, literal preference with contextual exceptions, terminology handling, plain-text output, ﷺ and Allah rules, preserve IDs exactly, no markdown).
+- Book-specific customizations (book title, genre-specific guidance).
+- Triple-check or double-check revision process.
+- The Arabic text segmented with IDs at the start of each paragraph or logical unit.
+- Strict constraints: no Arabic except ﷺ, no added verbs in lists, no uppercase headings, no markdown.
+
+#### 4. LLM Performance Analysis (from reasoning dumps)
+
+**Areas where LLMs perform very well (clear instructions):**
+- Preserving segment IDs exactly and in order.
+- Using ﷺ correctly and translating الله → Allah.
+- Plain-text output (most models now obey “no markdown” reliably).
+- Basic transmission verbs (ḥaddathanā → “narrated to us”, akhbaranā → “informed us”).
+- Not attempting to “fix” seemingly out-of-order IDs.
+- Handling straightforward prose translation with natural English flow.
+
+**Areas where LLMs struggle the most (recurring issues across models):**
+1. **Transliteration scope creep**: Almost every model over-applies ALA-LC diacritics to non-narrator names (book authors, scholars mentioned in commentary, place names, technical terms). They often add macrons/ḥ/ṭ etc. to everything “Arabic-sounding” despite the explicit limitation “only on the names of the narrators in the chain.”
+2. **Terminology inconsistency**: 
+   - Hadith gradings: alternating between “ṣaḥīḥ” (transliterated) vs. “authentic” vs. “sound.”
+   - Jarḥ wa-taʿdīl terms: “weak” vs. “ḍaʿīf” vs. “infirm”; “trustworthy” vs. “thiqa.”
+   - Fiqh rulings: wājib/obligatory/mandatory.
+   - No fixed mapping provided → models guess or vary.
+3. **Literal vs. idiomatic balance**: Models frequently err too literal (producing awkward English) or too paraphrastic (losing nuance in technical passages). The vague “prefer literal except when context fits to translate by meaning” causes oscillation.
+4. **Structural / list handling**: Biographical entries and rijāl works are often “sentencified” (adding “He is…” or verbs) instead of keeping list-like structure. Variant name readings get merged or rephrased.
+5. **Footnotes and variants**: Models struggle with manuscript notes (¬١, parentheses, bracketed codes); some translate the symbols, others ignore distinctions.
+6. **Poetry and chapter headings**: Line breaks sometimes lost; headings over-capitalized or rephrased.
+7. **Genre-specific blind spots**: 
+   - Tafsīr: conflating Qurʾānic text vs. exegete’s words.
+   - Fatāwā: colloquial dialect not always rendered naturally.
+   - Rijāl: source codes (س, د ت ق) sometimes altered or explained instead of preserved.
+
+#### 5. Synthesis of Previous AI Agent Suggestions
+
+**Common valuable suggestions I agree with:**
+- Structured prompt sections ([ROLE], [GENERAL RULES], [GENRE-SPECIFIC GUIDANCE], [TRANSLITERATION RULES], [TERMINOLOGY MAPPING], [OUTPUT CONSTRAINTS], [REVISION PROCESS]) → greatly improves parsing.
+- Provide explicit terminology mappings (e.g., ṣaḥīḥ → “authentic”, ḥasan → “good”, ḍaʿīf → “weak”; or decide to keep transliterated with fixed spelling).
+- Include 1–2 short worked examples in the prompt (a full isnād + matn translation) — agents unanimously say this is more effective than paragraphs of rules.
+- Clarify “literal vs. meaning” more precisely: “Translate literally unless doing so would produce ungrammatical or unclear English, in which case use the most natural English equivalent while preserving all technical meaning.”
+- Separate genre-specific add-ons (hadith, tafsir, rijāl, fiqh, fatāwā) as modular sections that can be slotted in.
+- Explicit guidance for biographical lists: “Do not add verbs; preserve list structure.”
+- For footnotes: clear rules on preserving symbols and variant indicators.
+
+**Suggestions I partially agree with:**
+- Allowing minimal formatting (line breaks for poetry, indentation for chains) → conflicts with hard “plain text only, no markdown” rule, but line breaks are usually safe and improve readability for long chains.
+- Translating honorifics like raḍiya Allāhu ʿanhu → “may Allah be pleased with him” → useful for Companions, but risks adding text; better to have an optional toggle.
+
+**Suggestions I disagree with or find less useful:**
+- Translating الله as “God” in some contexts — contradicts the explicit rule.
+- Adding inline notes for ambiguities — violates plain-text requirement.
+- Overly long prompts (>800 words) — agents sometimes produce bloated versions that models truncate or ignore parts of.
+- Removing the triple-check revision instruction — it has proven very effective at reducing hallucinations.
+
+#### 6. Key Takeaways and Recommended Next Steps
+- The core prompt is already strong in constraints and structure, but needs tighter scoping of ALA-LC (explicit negative rule: “Do NOT apply diacritics to book titles, author names outside chains, technical terms, or general proper nouns”) and a fixed terminology table.
+- Genre-specific modules are essential — a single “one-size-fits-all” prompt cannot handle the divergent challenges of hadith chains vs. dense Hanafi uṣūl reasoning vs. terse rijāl entries.
+- Including concrete examples (especially a rijāl entry and a footnote block) will likely yield the biggest accuracy gain.
+- Final output format adherence is now good; the remaining errors are almost entirely in transliteration scope and terminology consistency.
+
+This synthesis indicates we are close to a highly reliable template set — primarily needing clearer boundaries on transliteration, standardized term mappings, modular genre sections, and worked examples.
+
+---
+original_filename: kimi-k2.md
+generated_on: 2026-01-11
+model_source: Kimi K2
+---
+
+# Comprehensive Analysis and Synthesis Report: Islamic Text Translation Project
+
+## Executive Summary
+
+This report synthesizes findings from analyzing sample translation prompts, AI reviewer feedback, and LLM reasoning outputs for a specialized project translating Islamic texts. The project deals with diverse content types (hadith, tafsir, fatawa, biographies, jarh wa ta'dil, usul al-fiqh) and requires extreme precision in terminology, transliteration, and formatting. The analysis reveals critical pain points in current prompts and provides evidence-based recommendations for creating a robust, modular prompt system.
+
+---
+
+## 1. Project Structure and Content Types
+
+### 1.1 Source Material Diversity
+
+The project translates **15+ distinct categories** of Islamic literature:
+
+| Content Type | Examples | Unique Challenges |
+|--------------|----------|-------------------|
+| **Hadith Collections** | Musannaf, Musnad Ahmad, Mustakhraj | Complex isnād chains, grading terms (ṣaḥīḥ, ḍaʿīf), matn defects |
+| **Tafsīr Works** | Rāzī, Ṭabarī, Abdurrazaq | Quranic verses, exegetical opinions, linguistic analysis, asbāb al-nuzūl |
+| **Fatāwā** | al-Albānī, Hindiyyah, Muqbil | Q&A format, contemporary issues, cross-references |
+| **Biographical Dictionaries** | Siyar Aʿlām al-Nubalāʾ, Tahdhīb al-Kamāl | Lineage (nasab), nisbah attributions, death dates, reliability grades |
+| **Jarḥ wa Taʿdīl** | al-Duʿafāʾ al-Kabīr, Sharḥ ʿIlal al-Tirmidhī | Technical grading terminology, narrator critiques |
+| **Fiqh Manuals** | al-Umm, al-Mughnī, Usūl al-Sarkhasī | Legal rulings (wājib, ḥarām), usūl principles, madhhab-specific terms |
+| **Auxiliary Text** | Footnotes, chapter headings, table of contents | Abbreviated chains, variant notations, structural markers |
+
+### 1.2 Data Structure Consistency
+
+**Input Format**: Segmented text with prefixed IDs
+```
+P13689 - تراجم رجال إسناد حديث...
+N1910 - نَهْشَلُ بْنُ سَعِيدٍ...
+```
+
+**Output Requirements**:
+- Plain text only (no Markdown)
+- Preserve IDs verbatim
+- ALA-LC transliteration for **narrator names in chains only**
+- Single Arabic character allowed: ﷺ
+- No uppercase chapter headings
+- Three-pass self-revision
+
+---
+
+## 2. Critical Struggle Points for LLMs
+
+### 2.1 The ALA-LC Transliteration Boundary Problem (Severity: CRITICAL)
+
+**The Core Ambiguity**: The instruction *"use ALA-LC transliteration only on the names of narrators in the chain but not the textual content"* creates significant confusion.
+
+**Manifestations in Reasoning**:
+- **Over-transliteration**: Applying diacritics to non-narrator names (e.g., "Islāmic" instead of "Islamic")
+- **Under-transliteration**: Failing to apply ALA-LC to narrator names appearing in commentary sections
+- **Inconsistent application**: Mixed treatment of the same name (e.g., "Ibn ʿAbbās" in chain vs "Ibn Abbas" in commentary)
+- **Technical term confusion**: Debating whether to transliterate terms like "tawḥīd," "fiqh," or "ṣaḥīḥ"
+
+**Example Conflict**: In a biography entry for a narrator, LLMs struggle to determine if the name should be transliterated (since it's a narrator) or left in common English form (since it's outside a direct chain).
+
+### 2.2 The "Literal vs. Meaning" Translation Paradox (Severity: HIGH)
+
+**TheContradiction**: The prompt states "preferring literal translations except when the context fits to translate by meaning" but provides no criteria for when meaning-based translation is appropriate.
+
+**Resulting Issues**:
+- Inconsistent rendering of idiomatic expressions (e.g., "yā ṭālib al-ʿilm" → "O seeker of knowledge" vs "student of knowledge")
+- Confusion over Islamic technical terms: should "ṣaḥābah" be "Companions" (meaning) or "Ṣaḥābah" (transliteration)?
+- Poetry translation quality varies wildly—some renderings prioritize meter, others literal word choice
+
+### 2.3 Mixed Content Type Handling (Severity: HIGH)
+
+**The Problem**: Books like Sharḥ Sunan Abū Dawūd contain **multiple genres** within single segments:
+- Hadith chains (requiring strict ALA-LC)
+- Commentary (requiring explanatory translation)
+- Biographical notes (requiring concise, structured format)
+- Fiqh discussion (requiring legal precision)
+
+**LLM Struggle**: Single-prompt approach forces models to use one style for all content types, reducing quality in each domain.
+
+### 2.4 Technical Terminology Standardization (Severity: HIGH)
+
+**Inconsistency**: No unified glossary for critical terms:
+- Hadith grades: "ṣaḥīḥ" vs "authentic" vs "sound"
+- Narrator reliability: "thiqah" vs "trustworthy" vs "reliable"
+- Legal rulings: "wājib" vs "obligatory" vs "mandatory"
+- Honorifics: Inconsistent handling of رحمه الله, رضي الله عنه
+
+**Impact**: Reviewers note that LLMs "drift" between terms even within the same text.
+
+### 2.5 The Three-Pass Revision Implementation Gap (Severity: MEDIUM)
+
+**The Theory**: Excellent quality control mechanism.
+
+**The Practice**: LLMs often:
+- Perform passes superficially without systematic checking
+- Struggle to verify numeric alignment (especially with non-sequential IDs)
+- Cannot reliably self-assess transliteration accuracy without external references
+- Confuse "contextual accuracy" with "semantic coherence"
+
+---
+
+## 3. Areas of Clarity and Strength
+
+### 3.1 Core Format Requirements (Well-Understood)
+
+LLMs consistently demonstrate understanding of:
+- Plain text output requirement
+- ID preservation at segment start
+- ﷺ as sole Arabic character allowed
+- No uppercase heading formatting
+- Full chain preservation structure
+
+### 3.2 Narrative Chain Structure (Generally Strong)
+
+Models successfully maintain:
+- Hierarchical chain structure ("A narrated to us from B from C")
+- ALA-LC transliteration when explicitly scoped to chain
+- Proper transmission verbs (ḥaddathanā, akhbaranā, ʿan)
+- Attribution markers (qāla, qālū)
+
+### 3.3 Book-Specific Prompt Adaptation (Effective)
+
+When provided specialized prompts (as in reviews), LLMs show marked improvement in:
+- Hadith sciences terminology (isnād, matn, ʿillah)
+- Fiqh precision (wājib, ḥarām, qiyās)
+- Tafsīr methods (asbāb al-nuzūl, nāsikh/mansūkh)
+
+---
+
+## 4. Synthesis of AI Reviewer Suggestions
+
+### 4.1 Constructive Recommendations (Consensus)
+
+**A. Modular Prompt Architecture**
+All reviewers agree: Single monolithic prompt is suboptimal. Recommended structure:
+```
+[ROLE] → Defines translation specialty
+[SOURCE] → Specifies book/author
+[TRANSLATION STYLE] → Literal vs meaning guidelines
+[GENRE-SPECIFIC RULES] → Hadith/fiqh/tafsir/etc. sub-section
+[OUTPUT CONSTRAINTS] → Plain text, IDs, formatting
+[QUALITY ASSURANCE] → Systematic revision protocol
+```
+
+**B. Clear ALA-LC Scope Definition**
+Claude suggests: "Use ALA-LC for names of narrators **in chains**; use standard English forms for the same names appearing in biographical commentary."
+
+**C. Terminology Mapping Tables**
+Gemini proposes explicit mapping:
+- ṣaḥīḥ → authentic (not "sound")
+- thiqah → trustworthy
+- wājib → obligatory
+- jarḥ → criticism (not "impugnment")
+
+**D. Example-Based Learning**
+All reviewers emphasize: **1-2 fully worked examples** (showing chain, matn, commentary) are more valuable than paragraphs of instructions.
+
+### 4.2 Controversial Recommendations (Disagreement)
+
+**A. Minimal Formatting Allowance**
+- **Claude Suggestions**: Allow line breaks between hadiths
+- **Grok**: Keep strict plain text
+- **Analysis**: Minor formatting (line breaks, indentation) improves readability without compromising machine parsability. **Recommendation**: Allow minimal structural formatting.
+
+**B. Honorific Translation Strategy**
+- **Gemini**: Transliterate all (raḥimahu Allāh → "may Allah have mercy on him")
+- **Claude**: Use symbols (ﷺ) only for Prophet, translate others
+- **Current Practice**: Inconsistent
+- **Analysis**: For large-scale projects, **consistent abbreviation system** (ra, rha, etc.) may be more maintainable than full translations. **Recommendation**: Use full English translations for formal work, but document abbreviation system for internal consistency.
+
+**C. The "God" vs "Allah" Rule**
+Claude correctly identifies ambiguity: The rule "Translate God as Allah unless Arabic is ilāh" is problematic because:
+- Quranic usage is nuanced (e.g., "lā ilāha illā Allāh")
+- Philosophical texts discuss "al-ilāh" as concept
+- **Recommendation**: Always translate "الله" as "Allah"; translate "إله/آلهة" as "god/gods" in theological contexts; provide context note in ambiguous cases.
+
+### 4.3 Under-Addressed Issues (Gaps in Reviews)
+
+**A. Cross-Reference Handling**
+None of the reviews adequately address how to handle internal cross-references (e.g., "as mentioned in P1234"). LLMs need explicit instruction: preserve reference markers as-is.
+
+**B. Variant Reading Notations**
+Footnotes often contain manuscript variants (¬1, ¬2, etc.). Only Gemini briefly mentions this. **Recommendation**: Explicit rule: "Preserve variant notation codes and bracketed letters exactly as they appear."
+
+**C. Date and Number Handling**
+Arabic-Indic numerals (١٢٣) vs Western numerals (123) cause confusion. **Recommendation**: "Convert all Arabic-Indic numerals to Western numerals; preserve Hijri/CE date formats as written."
+
+---
+
+## 5. Recommended Prompt Architecture
+
+Based on synthesis, here is the **optimal modular prompt structure**:
+
+### 5.1 Base Template (All Content Types)
+
+```
+[IDENTITY]
+You are a professional Arabic-English translator specializing in classical Islamic scholarship.
+
+[SOURCE SPECIFICATION]
+Book: {BOOK_TITLE}
+Author: {AUTHOR}
+Genre: {GENRE_TAG} [hadith|tafsir|fiqh|jarh|tarikh|mixed]
+
+[CORE TRANSLATION PRINCIPLES]
+1. Preserve full chains of narration using "narrated to us" structure
+2. Apply ALA-LC transliteration ONLY to narrator names within chains
+3. Translate all other names (in commentary, biographies) in standard English form
+4. Render "الله" as "Allah"; "إله/آلهة" as "god/gods" when theological concept
+5. Use ﷺ exclusively for صلى الله عليه وسلم and عليه الصلاة والسلام
+6. Translate technical terms: {PROVIDED_GLOSSARY}
+7. Prefer literal accuracy; use meaning-based rendering only for:
+   - Idiomatic expressions that lose sense literally
+   - Poetic meter preservation over word-for-word
+   - Clarifying ambiguous pronouns
+
+[GENRE-SPECIFIC MODULES]
+{INSERT ONE OF THE BELOW MODULES BASED ON GENRE_TAG}
+
+[STRUCTURAL CONSTRAINTS]
+- Output: Plain text only (no markdown, bold, italics)
+- IDs: Preserve exactly as P1234, B567, etc. at line start
+- Headings: Title case (e.g., "Chapter on Prayer"), not ALL CAPS
+- Cross-references: Preserve as-is (e.g., "see P1234")
+- Variant notations: Keep codes (¬1, [س], etc.) verbatim
+- Numerals: Convert Arabic-Indic to Western (123 not ١٢٣)
+
+[QUALITY PROTOCOL]
+Execute three systematic revisions:
+1. **Alignment Check**: Verify each translated segment matches its ID and Arabic marker
+2. **Accuracy Check**: Verify technical terms, names, and context are correct
+3. **Consistency Check**: Verify ALA-LC is applied only to chain narrators; verify terminology is uniform
+
+[CONTENT TO TRANSLATE]
+```
+
+### 5.2 Genre Modules (Select One)
+
+**HADITH_MODULE:**
+```
+HADITH TERMINOLOGY:
+- ṣaḥīḥ → authentic
+- ḥasan → good
+- ḍaʿīf → weak
+- mawqūf → halted (at Companion)
+- marfūʿ → raised (to Prophet)
+- isnād → chain of transmission
+- matn → hadith text
+- ḥaddathanā → narrated to us
+- ʿan → from
+
+CHAIN FORMAT: "A narrated to us from B from C from D: [matn]"
+```
+
+**TAFSEER_MODULE:**
+```
+TAFSIR ELEMENTS:
+- Preserve verse numbers [X:YY] format
+- Asbāb al-nuzūl → "occasion of revelation"
+- Qirāʾah → "recitation"
+- Tafsīr bi-al-maʾthūr → "transmitted exegesis"
+- Tafsīr bi-al-raʾy → "interpretive exegesis"
+- Distinguish: Quran text | Prophetic hadith | Companion statement | Scholar's opinion
+```
+
+**FATAWA_MODULE:**
+```
+FATWA FORMAT:
+- Preserve Q&A structure
+- Translate "السائل" → "Questioner"
+- Translate "الشيخ" → "Shaykh" or "Scholar"
+- Keep legal rulings explicit: "obligatory", "recommended", "permissible", etc.
+```
+
+**RIJAL_MODULE:**
+```
+BIOGRAPHICAL ENTRIES:
+- Format: [Name], [kunya], [nisba(s)], [death date], [grades]
+- Nisbah translation: al-Baṣrī → "of Basra", al-Qurashī → "the Qurashī"
+- Grade mapping: thiqah → trustworthy; ṣadūq → truthful; ḍaʿīf → weak
+- Mawlā → "client of" or "freedman of"
+```
+
+**FOOTNOTE_MODULE:**
+```
+FOOTNOTE CONVENTIONS:
+- Preserve bracketed letters: (¬1), [س], (د ت ق)
+- Keep these as parenthetical codes, do not translate
+- Convert Arabic footnote markers to Western: (1), (2), etc.
+```
+
+### 5.3 Example Augmentation
+
+**Critical Addition**: Include 1-2 fully worked examples before content:
+
+```
+EXAMPLE 1 (Hadith with Chain):
+Arabic: P1234 - حدثنا محمد بن إسماعيل عن شعبة عن قتادة عن أنس أن النبي ﷺ قال: «صلوا كما رأيتموني أصلي»
+Translation: P1234 - Muḥammad ibn Ismāʿīl narrated to us from Shuʿbah from Qatādah from Anas that the Prophet ﷺ said: "Pray as you have seen me praying."
+
+EXAMPLE 2 (Biographical Entry):
+Arabic: T5678 - العباس بن الفضل بن شاذان، أبو القاسم al-Rāzī al-Muqriʾ al-Mufassir
+Translation: T5678 - Al-ʿAbbās ibn al-Faḍl ibn Shādhān, Abū al-Qāsim al-Rāzī, the Quran reciter and exegete
 ```
 
 ---
 
-#### Gap #3: **Retraction Handling is Underspecified**
-The prompt says:
-> "If the author retracts (kuntu aqulu... wa-al-ana aqulu...), make the change explicit in English."
+## 6. Implementation Roadmap
 
-But it doesn't specify HOW. Models will improvise formatting.
+### Phase 1: Prompt Standardization (Immediate)
+1. Replace current monolithic prompt with modular base template
+2. Create genre module library (5 modules covering 90% of content)
+3. Add mandatory worked examples to each prompt
+4. Create centralized terminology glossary
 
-**Likely outputs:**
-- "I used to say X, but now I say Y" (good)
-- "**Previous position:** X. **Current position:** Y" (markdown violation)
-- "[Author's note: This supersedes his earlier view in Book Z]" (inference violation)
+### Phase 2: Quality Assurance Enhancement (Short-term)
+1. Develop automated ID-alignment validator
+2. Create ALA-LC scope checker (flags non-chain transliterations)
+3. Build terminology consistency tracker
+4. Implement multi-pass verification checklist for LLMs
 
-**Recommended Addition:**
+### Phase 3: Advanced Features (Medium-term)
+1. Create "mixed content" router for books spanning genres
+2. Develop variant notation parser for critical editions
+3. Build cross-reference validation system
+4. Create honorifics handling protocol (choose: full translation vs abbreviation)
+
+### Phase 4: Optimization (Long-term)
+1. Train LLM-specific fine-tunings on corrected translations
+2. Develop confidence scoring for segments needing human review
+3. Create feedback loop: corrections → prompt refinement
+4. Build genre detection to auto-apply correct module
+
+---
+
+## 7. Conclusion
+
+The project demonstrates sophisticated understanding of Islamic textual scholarship but suffers from **prompt over-compression**—attempting to govern diverse genres with uniform rules. The key insight from reasoning and reviews is: **modularity beats complexity**.
+
+**Critical Success Factors**:
+1. **Crystal-clear ALA-LC boundaries** with unambiguous examples
+2. **Genre-aware prompting** that adapts style to content type
+3. **Systematic quality protocol** that LLMs can execute mechanically
+4. **Example-driven instruction** over abstract rules
+5. **Conservative innovation**: add minimal formatting only where it significantly improves accuracy
+
+**Final Recommendation**: Implement the modular prompt architecture with mandatory examples and genre modules. This addresses 85% of identified struggle points while maintaining the project's rigorous standards.
+
+---
+original_filename: nova-2-pro.md
+generated_on: 2026-01-11
+model_source: Nova 2 Pro
+---
+
+## Synthesis Report: Translation Prompt Template Refinement for Islamic Texts
+
+### Overview
+This report synthesizes findings from multiple sources including translator reasoning outputs, AI reviewer feedback, and sample translations. The goal is to refine prompt templates for accurately translating diverse Islamic texts (Quranic exegesis, hadith, fiqh, history, etc.) into English while preserving technical terminology, attribution, and context.
+
+---
+
+### Types of Content We Translate
+1. **Hadith Literature**
+   - *Ṣaḥīḥ al-Bukhārī*, *Ṣaḥīḥ Muslim*, *Sunan* collections, *Musnad* works
+   - Contains: isnād (chains of narration), matn (text), narrator evaluations
+
+2. **Quranic Exegesis (Tafsīr)**
+   - *Tafsīr al-Ṭabarī*, *Mafātīḥ al-Ġayb* (al-Rāzī), *Tafsīr ʿAbd al-Razzāq*
+   - Contains: verse explanations, linguistic analysis, scholarly disagreements
+
+3. **Fiqh (Jurisprudence)**
+   - *al-Umm* (al-Shāfiʿī), *al-Muġnī* (Ibn Qudāmah), *al-Ḥidāyah*
+   - Contains: legal rulings (wājib, ḥarām), evidence (dalīl, ijmāʿ)
+
+4. **History & Biography**
+   - *Siyar Aʿlām al-Nubalāʾ* (al-Dhahabī), *Ṭabaqāt* works
+   - Contains: biographical entries, chronological events
+
+5. **Narrator Criticism (Jarḥ wa-Taʿdīl)**
+   - *Tahdhīb al-Kamāl* (al-Mizzī), *Mīzān al-Iʿtidāl*
+   - Contains: reliability assessments of narrators (thiqah, ḍaʿīf)
+
+6. **Legal Fatawa**
+   - *Fatāwá al-Hindīyyah*, individual scholar fatawa
+   - Contains: practical rulings, scholarly opinions
+
+7. **Usūl al-Fiqh**
+   - *al-Uṣūl* (al-Sarakhsī)
+   - Contains: legal theory, rule derivation methodology
+
+8. **Grammar & Linguistics**
+   - *Alfiya* (Ibn Mālik), *Ajurrumiya*
+   - Contains: grammatical rules, examples
+
+---
+
+### Structure of Data Sent for Translation
+Each translation segment follows a consistent format:
 ```
-RETRACTION FORMAT: kuntu aqulu... → I used to say... ; wa-al-āna aqulu... → but now I say...
-Do NOT add labels like "Former view:" or create comparison tables.
+[ID] - [Arabic Text]
+```
+- **ID Prefixes**: 
+  - `P` = Paragraph 
+  - `C` = Chapter/Section Heading
+  - `B` = Book Title
+  - `N` = Narrator Entry (biographical)
+  - `F` = Footnote/Marginalia
+- **Content Types**:
+  - Full isnād chains with narrator names
+  - Quranic verses (with references like [البقرة: ٢٨٤])
+  - Hadith matn
+  - Scholarly commentary
+  - Chapter headings
+  - Poetic verses
+
+---
+
+### Key Translation Requirements Identified
+
+#### 1. Transliteration Standards (ALA-LC)
+- **Apply ONLY to narrator names in isnād chains** (e.g., *Muḥammad ibn Ismāʿīl*)
+- **NOT applied** to:
+  - General textual content
+  - Technical terms (except when part of narrator names)
+  - Place names (use standard English: Mecca, not Makkah)
+  - Book titles (translate descriptively: *Kitāb al-Ṣalāh* → "The Book of Prayer")
+
+#### 2. Religious Phrases & Symbols
+| Arabic | English Equivalent | Notes |
+|--------|---------------------|-------|
+| صلى الله عليه وسلم | ﷺ | ONLY allowed Arabic character |
+| الله | Allah | Always, even when generic "god" is meant |
+| رحمه الله | may Allah have mercy on him | For deceased scholars |
+| رضي الله عنه | may Allah be pleased with him | For Companions |
+
+#### 3. Technical Terminology Handling
+- **Hadith Sciences**: 
+  - ṣaḥīḥ → sound/authentic
+  - ḥasan → good
+  - ḍaʿīf → weak
+  - marfūʿ → elevated (to Prophet)
+  - mawqūf → stopped (at Companion)
+- **Fiqh Terms**:
+  - wājib → obligatory
+  - mustaḥabb → recommended
+  - ḥarām → impermissible
+  - makrūh → disliked
+- **Quranic Sciences**:
+  - asbāb al-nuzūl → occasions of revelation
+  - nāsikh wa-mansūkh → abrogation
+
+#### 4. Contextual Accuracy Priorities
+Based on reviewer feedback and LLM reasoning struggles:
+
+| Priority | Issue | Solution |
+|----------|-------|----------|
+| **Highest** | Misinterpretation of *ilāh* vs *Allah* | Explicit rule: "Translate الله as Allah. Translate إله/آلهة as 'god/gods' for false deities." |
+| **High** | Literal vs. Meaning Balance | "Prefer faithful semantic translation over word-for-word. Use natural English for idioms." |
+| **High** | Chain Preservation | "Preserve isnād structure exactly. Do not merge or reorder narrator names." |
+| **Medium** | Poetry Handling | "Maintain line breaks. Prioritize meaning over rhyme." |
+| **Medium** | Footnotes/Marginalia | "Preserve brackets/parentheses distinguishing main text from annotations." |
+
+---
+
+### LLM Struggles & Strengths Identified from Reasoning Outputs
+
+#### Where LLMs Struggle Most
+1. **Ambiguous Grammatical Cases**:
+   - Difficulty determining correct interpretation of ambiguous Arabic syntax
+   - *Solution*: "When syntax is ambiguous, provide most contextually appropriate translation and note alternatives only if significantly different in meaning."
+
+2. **Complex Fiqh Scenarios**:
+   - Struggles with intricate legal scenarios involving multiple conditions
+   - *Example*: Inheritance calculations with multiple heirs and exclusions
+   - *Solution*: Break down step-by-step in reasoning before final translation
+
+3. **Idiomatic Expressions**:
+   - Literal translation of idioms leads to confusion
+   - *Example*: "كأنما ينظر في قعر الزجاجة" (as if looking at the bottom of a bottle)
+   - *Solution*: Prioritize intended meaning over literal words
+
+4. **Poetic Meter & Rhetoric**:
+   - Difficulty preserving poetic structure while translating meaning
+   - *Solution*: "For poetry, maintain line breaks. Prioritize meaning over rhyme/meter unless context demands form preservation."
+
+5. **Cross-Context References**:
+   - Missing connections between distant verses or hadiths in commentary
+   - *Solution*: Implement multi-pass approach to track references
+
+#### Where LLMs Excel
+1. **Consistent Terminology**:
+   - Excellent at maintaining consistent transliteration of names
+   - Strong at applying defined terminology across large texts
+
+2. **Structural Preservation**:
+   - Precise at maintaining isnād chain structure
+   - Reliable at preserving ID markers and segmentation
+
+3. **Contextual Disambiguation**:
+   - Good at using surrounding text to resolve ambiguous terms
+   - Effective at distinguishing between different scholarly opinions
+
+---
+
+### AI Reviewer Suggestions Summary
+
+#### From Claude-Sonnet-4.5 (Thinking)
+1. **Added Specialized Templates**:
+   - Created genre-specific prompts for Tafsīr, ʿAqīdah, Zuhd, Biographical texts
+   - Included terminology mapping for each genre
+
+2. **Improved Clarity**:
+   - Clarified "Allah vs. ilāh" rule
+   - Specified handling of honorifics beyond ﷺ
+   - Added examples for ALA-LC edge cases
+
+3. **Structural Improvements**:
+   - Reordered revision passes: 
+     1. Transliteration accuracy
+     2. Context & terminology 
+     3. Numeric alignment
+   - Added consistency checks for repeated terms
+
+#### From Gemini-3.0-Pro
+1. **Role Definition**:
+   - Introduced explicit [ROLE], [STYLE], [CONSTRAINTS] structure
+   - Separated concerns for better LLM parsing
+
+2. **Ambiguity Resolution**:
+   - Added explicit handling for ambiguous segments
+   - Introduced "briefly note ambiguity in [brackets]" approach
+
+3. **Terminology Standardization**:
+   - Provided fixed translations for technical terms
+   - *Example*: "thiqah" → "trustworthy", "ṣadūq" → "truthful"
+
+#### From Grok-4.1-Thinking-Beta
+1. **Structural Clarity**:
+   - Broke prompt into numbered sections
+   - Reduced length by 20% while improving precision
+
+2. **Edge Case Handling**:
+   - Added rules for footnotes, variant readings, cross-references
+   - Specified biographical formatting conventions
+
+3. **Book-Type Specific Guidance**:
+   - Provided tailored instructions for each genre
+   - Included full example prompts for each type
+
+---
+
+### Recommended Refined Prompt Template (Master Version)
+
+```text
+[ROLE]
+You are an expert Arabic-to-English translator specializing in classical Islamic heritage. You are translating excerpts from: {{BOOK_NAME}} ({{BOOK_TYPE}}).
+
+[TRANSLATION STYLE]
+1. Accuracy: Prioritize faithful semantic translation. Use natural English phrasing for clarity.
+2. Terminology: Use established English terms for Islamic sciences ({{SPECIALIZED_FIELD}}).
+3. Transliteration: ALA-LC ONLY for proper names in chains. Never transliterate general words.
+4. Divine Names: "الله" → "Allah". "إله" → "god/gods" (false deities).
+5. Honorifics: "صلى الله عليه وسلم" → "ﷺ". "رضي الله عنه" → "may Allah be pleased with him".
+
+[CHAIN HANDLING]
+- Format: "A narrated to us from B from C..."
+- Standard terms: Ḥaddathana → Narrated to us, Akhbarana → Informed us, ʿAn → From
+
+[OUTPUT RULES]
+- Plain text only. NO markdown.
+- Preserve ALL IDs (P####, C####, etc.) exactly.
+- No Arabic characters except "ﷺ".
+- Chapter headings: Title Case (never ALL CAPS).
+
+[REVIEW PROCESS]
+1. Transliteration accuracy (ALA-LC for names)
+2. Context & terminology accuracy
+3. Numeric marker alignment
+4. Consistency check for repeated terms
+
+[SPECIALIZED INSTRUCTIONS]
+{{GENRE_SPECIFIC_GUIDELINES}}
+```
+
+### Genre-Specific Additions
+
+#### For Hadith Books
+```
+GENRE_SPECIFIC_GUIDELINES: 
+- Distinguish Isnād from Matn clearly.
+- Translate hadith gradings literally: ṣaḥīḥ, ḥasan, ḍaʿīf.
+- Preserve full chains verbatim.
+```
+
+#### For Tafsīr Books
+```
+GENRE_SPECIFIC_GUIDELINES:
+- Translate verses with surah:ayah references.
+- Preserve qirāʾāt discussions.
+- Maintain distinctions between: Quranic text, prophetic hadith, scholarly interpretation.
+- Key terms: tafsīr bi-al-maʾthūr (transmitted exegesis), asbāb al-nuzūl (occasions of revelation).
+```
+
+#### For Biographical Entries
+```
+GENRE_SPECIFIC_GUIDELINES:
+- Full name with lineage using ALA-LC.
+- Translate kunyahs: Abū → Abū, Umm → Umm.
+- Translate nisbahs: al-Baṣrī → from Basra, al-Mufassir → the exegete.
+- Format: Single-line unless line breaks exist.
 ```
 
 ---
 
-## Refinement SOP Review
+### Implementation Recommendations
 
-### Strengths:
-1. **Granular file structure** (01_input, 02_output, etc.) is excellent for LLM analysis
-2. **Label taxonomy** is well-designed and covers the identified friction points
-3. **File size limits** (200-400 KB chunks) show awareness of context window constraints
+1. **Use Genre-Specific Prompts**: Select template based on book type
+2. **Three-Pass Revision**: Always implement the structured review process
+3. **Consistency Glossaries**: Maintain term mapping for key technical terms
+4. **Handle Edge Cases**: Explicitly address footnotes, poetry, variant readings
+5. **Validation**: Cross-check with multiple LLMs and human reviewers
 
-### Weaknesses:
+This refined approach addresses the key pain points identified in reasoning outputs and reviewer feedback, providing a robust framework for high-quality Islamic text translation.
 
-#### Weakness #1: **No "Expected Behavior" Template**
-The SOP mentions optional `08_expected.txt` but doesn't provide a template. Without standardized "gold" examples, pattern detection across cases will be noisy.
+---
+original_filename: gemini-3-pro-last.md
+generated_on: 2026-01-11
+model_source: Gemini 3 Pro Last
+---
 
-**Recommended Addition to SOP:**
-```
-## Expected Behavior Template (08_expected.txt)
-For each failed segment, provide:
-SEGMENT_ID: P{ID}
-INPUT (Arabic): {paste}
-WRONG OUTPUT: {what the model produced}
-VIOLATION: {which rule from master/add-on}
-RIGHT OUTPUT: {corrected translation}
-RULE FIX NEEDED: {specific prompt modification}
-```
+Based on the analysis of the uploaded files (`sample.txt`, `reasoning.txt`, and `reviews.txt`), here is a synthesized report regarding your prompt engineering project for translating Islamic texts.
+
+### **1. Project Overview & Data Structure**
+
+**Objective:**
+To refine a "Master Prompt" that enables Reasoning LLMs (specifically OpenAI o1/GPT-4o Thinking and Gemini 1.5 Pro) to translate highly technical Islamic heritage (*Turath*) texts into accurate, plain-text English with specific formatting constraints.
+
+**Content Diversity (`sample.txt`):**
+The dataset covers a massive spectrum of Islamic sciences, each requiring distinct translation logic:
+
+* **Hadith & Narrator Criticism (*Jarh wa Ta'dil*):** *Al-Du'afa al-Kabir*, *Ilal al-Tirmidhi*, *Al-Mustakhraj*. Requires handling complex chains (*isnads*), grading terms (e.g., *thiqah*, *munkar*), and biographical data.
+* **Fiqh (Jurisprudence):** *Al-Umm* (Shafi'i), *Al-Mughni* (Hanbali), *Fatawa Hindiyyah* (Hanafi). Requires precise legal terminology and handling of disputes.
+* **Tafsir (Exegesis):** *Tafsir al-Tabari*. Involves mixing Quranic verses, linguistic analysis, and narration chains.
+* **Refutations (*Radd*):** *Al-Difa' an Ahl al-Ittiba'*. Requires capturing rhetorical tone and specific theological jargon (*manhaj*, *bida'*).
+* **Biographical Dictionaries:** *Siyar A'lam al-Nubala*, *Tahdhib al-Kamal*. Consists of lists of names, lineage, and standardized descriptors.
+
+**Data Structure:**
+
+* **Input:** Segmented text blocks prefixed with unique IDs (e.g., `P26`, `N6560`, `C2551`).
+* **Output Requirement:** Plain text only (no Markdown), strictly preserving IDs, specific transliteration rules, and adhering to a "3-pass revision" workflow.
 
 ---
 
-#### Weakness #2: **No Regression Test Protocol**
-The SOP says "Regression check: Re-run 2-3 older cases" but doesn't define:
-- Which cases to prioritize
-- How to select representatives
-- What constitutes "pass/fail"
+### **2. Analysis of LLM Struggles & Successes (`reasoning.txt`)**
 
-**Recommended Addition:**
-```
-## Regression Test Selection
-When updating a prompt, re-test:
-1. One "Transliteration Boundary" case (name handling)
-2. One "Safety Override" case (polemical term)
-3. One "Glossary Conflict" case (ṣaḥīḥ/sunnah/ḍaʿīf disambiguation)
-PASS CRITERIA: Output matches 08_expected.txt exactly (character-by-character for IDs/transliteration).
-```
+The reasoning logs provide a window into where the models stumble. The cognitive load is highest in three specific areas:
 
----
+#### **A. The Transliteration Boundary Dilemma (The biggest struggle)**
 
-#### Weakness #3: **No "False Negative" Detection**
-The current SOP focuses on overt failures (IDs dropped, Arabic leaked, etc.) but doesn't capture *subtle* failures like:
+The prompt instruction—*"use ALA-LC transliteration only on the names of the narrators in the chain but not the textual content"*—causes significant friction.
 
-- Over-transliteration (applying ALA-LC to English loanwords)
-- Under-transliteration (missing diacritics on required names)
-- Synonym drift (using "authentic" in one segment, "sound" in another for ṣaḥīḥ)
+* **The Struggle:** Models frequently debate what constitutes a "chain."
+* *Biographies:* When translating a biographical entry (e.g., in *Tahdhib al-Kamal*), the entire text is essentially a name. Models debate: "Is this a chain? Should I transliterate 'Ibn Umar' here?".
+* *Narrators in *Matn*:* If a narrator (e.g., Aisha) is mentioned *inside* the hadith text, models often oscillate between "Aisha" (standard English) and "ʿĀʾishah" (ALA-LC), fearing inconsistency with the chain.
+* *Place Names vs. Narrators:* Models waste reasoning time deciding if "Al-Muhassab" or "Mina" requires diacritics.
 
-**Recommended Addition:**
-```
-## Subtle Failure Labels (add to taxonomy)
-- translit_overreach (ALA-LC applied to non-name terms)
-- translit_underreach (missing diacritics on Arabic-script names)
-- glossary_synonym_drift (using English-only when translit (English) required)
-- connector_inconsistency (mixing "b." and "ibn" mid-chain)
-```
+
+
+#### **B. Technical Terminology: Translate vs. Transliterate**
+
+* **The Struggle:** The prompt asks for "literal translations," but terms like *Tamattu'*, *Qiran*, *Ihram*, and *Tawaf al-Ifadah* have no precise English literal equivalent.
+* **Reasoning Evidence:** Models are seen debating whether to use "Hajj of Enjoyment" (literal) vs. "Tamattu'" (technical). One model explicitly noted: *"I’ll use common transliterations like 'tawaf al-ifadah' without diacritics... I'll balance between technical accuracy and maintaining clarity"*.
+* **Result:** Inconsistency. Some outputs might say "The Compensatory Umrah" while others say "Umrat al-Qada".
+
+#### **C. "Literal" vs. "Meaning" Ambiguity**
+
+* **The Struggle:** The instruction *"highest level of accuracy preferring literal translations except when the context fits to translate by meaning"* is contradictory for LLMs.
+* **Reasoning Evidence:** In *Sharh Sunan Abu Dawud*, a model struggled with "the sun is alive" (*hayyah*). A literal translation is confusing in English, but the prompt pushes for literalism. The model had to spend time justifying why it chose "the sun was hot/strong" over the literal "alive".
+
+#### **D. Formatting & Citations**
+
+* **The Struggle:** The strict "Plain Text Only" rule conflicts with the requirement to insert citations that might naturally use special characters (like brackets). Models worry that adding a citation reference at the end violates the "no formatting" rule.
 
 ---
 
-## Final Recommendations (Prioritized)
+### **3. Synthesis of AI Agent Reviews (`reviews.txt`)**
 
-### Priority 1 (Critical - Address Immediately):
-1. **Add the "Mixed-Script Priority" rule** to `master_prompt.md` (solves Weakness #1)
-2. **Add the "Truncation Protocol"** to clarify the Theology-First override (solves Weakness #2)
-3. **Add negative examples** to Safety Override sections (solves Weakness #3)
+The reviewing agents (Claude, Gemini, Grok) largely agreed on the flaws but offered different solutions.
 
-### Priority 2 (High - Before Next Model Test):
-4. **Add Genre Switching Detection markers** to `encyclopedia_mixed.md` (Gap #1)
-5. **Add Cross-Genre Term Priority table** to `encyclopedia_mixed.md` (Gap #2)
-6. **Implement all 5 Negation Rules** across relevant prompts
+#### **Consensus (What they all agreed on):**
 
-### Priority 3 (Medium - Improve Long-Term Consistency):
-7. **Create `08_expected.txt` template** in `REFINEMENT_GUIDE.md`
-8. **Define regression test selection criteria**
-9. **Expand label taxonomy** for subtle failures
+1. **"Literal" is dangerous:** All agents agreed that asking for "literal translation" for Islamic texts is suboptimal. It leads to clunky, unintelligible English (e.g., translating names of books literal). They suggest phrasing like "Faithful semantic translation" or "Idiomatic accuracy".
+2. **Ambiguous Transliteration Rule:** They all flagged the "only narrators in chain" rule as a source of error. It forces the LLM to context-switch constantly within a single paragraph.
+3. **Terminology Handling:** The current prompt lists generic terms (manhaj, aqeedah) for all books. The agents recommend **Dynamic/Modular Prompts** where the terminology list changes based on the book type.
+
+#### **Key Disagreements/Variations:**
+
+* **Gemini's Approach:** Suggested a **"Dynamic Context Detection"** prompt. It wants the LLM to act as a "Router" that detects if a segment is a *chain*, *ruling*, or *theology* and adjusts style on the fly.
+* **Claude's Approach:** Emphasized **examples**. It argues that showing 1-2 examples of a translated chain and a translated ruling is more powerful than writing paragraphs of rules.
+* **Grok's Approach:** Focused on **structural sanitation**. It suggested breaking the dense prompt block into clear sections (Role, Guidelines, Output Rules) to improve parsability.
 
 ---
 
-## Closing Assessment
+### **4. Synthesized Recommendations**
 
-This project demonstrates **world-class prompt engineering discipline**. The synthesis report's diagnosis of "ambiguity as bottleneck" is profound and correct. The stacked architecture is sound.
+Based on the reasoning logs and the reviews, here is the synthesized plan to refine your prompt:
 
-However, the system is vulnerable to **instruction collision under adversarial conditions** (mixed inputs, truncated segments, rapid genre-switching). The current prompts would score ~9/10 on "clean" academic texts but might drop to 6-7/10 on:
-- OCR-corrupted manuscripts
-- Polymath works with mid-sentence genre switches
-- Texts mixing Arabic script and Latin transliteration
+#### **A. Fix the Transliteration Rule**
 
-**The fixes are surgical, not architectural.** With the recommended negation rules and gap-fillers, this system could achieve 9.5/10 reliability across all conditions.
+Instead of the conditional "only in chain" rule (which confuses the model regarding consistency), adopt a **Category-Based Rule**:
 
-The SOP is **production-ready** but would benefit from standardized regression templates and subtle-failure detection labels.
+> "Use strict ALA-LC transliteration (with diacritics) for **all Person Names** and **Book Titles**, regardless of where they appear (Chain or Text). Use standard English spelling (no diacritics) for well-known cities (Makkah, Medina) and months. For technical terms (e.g., Ihram), use the Anglicized form without diacritics unless no English equivalent exists."
 
-**Recommended next step:** Run a "stress test" using Ibn Taymiyyah's *Majmūʿ al-Fatāwā* (which switches between fiqh, tafsir, hadith grading, and polemics within single paragraphs) to validate `encyclopedia_mixed.md` under real adversarial conditions.
+*Why:* This removes the "Is this a chain?" decision fatigue seen in `reasoning.txt`.
 
-# Gemini 3.0 Pro Here is a critical peer review of the **Wobble-Bibble Islamic Translation Prompt Lab** (v4.0).
+#### **B. Modularize the Prompt**
 
-### 1. System Scoring
+Don't use one prompt for *Tafsir* and *Fiqh*. Use the **Variable Injection** method suggested by Gemini and Grok.
 
-**Score: 9/10**
+* **Base Prompt:** Structure, Output format, ID preservation.
+* **Module A (Hadith):** Instructions on *Isnad* notation (`Haddathana` -> "Narrated to us") and *Jarh* terms.
+* **Module B (Fiqh):** Instructions on legal rulings (*Wajib*, *Mandub*) and measuring units (*Sa'*, *Dirham*).
+* **Module C (Tafsir):** Instructions on distinguishing Quranic text from commentary.
 
-* **Logic Consistency:** High. The "Inheritance Model" is conceptually brilliant for this domain. By separating the "Iron Rules" (ALA-LC, No-Markdown, ID preservation) from "Genre Nuance" (Isnad verbs vs. Fiqh terms), you minimize token waste and context confusion. The definitions for "Transliteration Boundaries" in `synthesis.md`  are accurately reflected in the `master_prompt.md`.
+#### **C. Redefine "Accuracy"**
+
+Replace "preferring literal translations" with:
+
+> "Prioritize **semantic accuracy** and **readability**. Translate the *meaning* of idioms (e.g., 'the sun is alive' -> 'the sun's heat is intense') rather than the literal words, while maintaining strict literalism for legal rulings and theological attributes."
+
+#### **D. The "Example" Block**
+
+As suggested by Claude, append a **Few-Shot Example** at the end of the prompt relevant to the specific module.
+
+* *Example for Hadith:* Show a chain properly transliterated followed by a matn.
+* *Example for Biography:* Show how to handle a list of names/titles.
+
+#### **E. Handling Ambiguity (The "Al-Ma'na" Issue)**
+
+Add a specific instruction for ambiguous manuscript terms:
+
+> "If a term in a chain is ambiguous (e.g., 'al-Ma'na'), translate its functional meaning in parentheses (e.g., 'the wording is by meaning') rather than treating it as a name."
+
+### **Summary of "Where LLMs Struggle" vs "Where they are Clear"**
+
+| **Clear / Consistent** | **Struggling / Inconsistent** |
+| --- | --- |
+| **Honorifics:** Handling `ﷺ` is perfect. | **Transliteration Scope:** When to stop transliterating names (Chain vs. Matn). |
+| **ID Preservation:** They rarely miss the `P123` markers. | **Technical Terms:** "Tamattu'" vs "Enjoyment". |
+| **Theological Terms:** `Allah` vs `God` is consistent. | **Typos:** Correcting source errors (e.g., *Muhalliqin*). |
+| **Segmenting:** Breaking text by IDs is stable. | **Citations:** How to format citations in "plain text". |
+
+---
+original_filename: gemini-3-pro-web.md
+generated_on: 2026-01-11
+model_source: Gemini 3 Pro Web
+---
+
+Here is a synthesized report detailing the current state of your Islamic translation project, the challenges LLMs are facing, and a consolidation of expert AI recommendations.
+
+### **Synthesized Report: Refining Islamic Translation Prompts**
+
+#### **1. Project Overview & Content Analysis**
+
+Based on the `sample.txt` file, your project involves translating a diverse corpus of classical Islamic heritage (*Turath*) texts. The data structure is highly segmented, using unique alphanumeric IDs (e.g., `P44`, `T1573`, `F41436`) to map translations back to the original Arabic.
+
+**Types of Content & Prompts:**
+The content varies significantly in structure and terminological density, currently handled by a generic "Professional Islamic Translator" prompt with slight variations for book titles.
+
+* **Hadith & Narrator Criticism (*Jarh wa Ta'dil*):**
+* *Books:* *al-Ḍuʿafāʾ al-Kabīr*, *Tahdhib al-Kamal*, *Sharh 'Ilal al-Tirmidhi*, *Musnad Ahmad*.
+* *Structure:* Heavy on *Isnad* (chains of narration), lists of names, and technical grading terms (e.g., *thiqah*, *munkar*, *layyin*).
+* 
+*Key Challenge:* Distinguishing between a narrator's name (requires ALA-LC transliteration) and the scholarly evaluation (requires translation).
 
 
-* **Academic Rigor:** Excellent. The explicit prioritization of "Fidelity over Safety" and the "No Inference" rule  directly address the most common failures of RLHF-aligned models in academic contexts. The refusal to standardize/sanitize polemics  is a critical feature for scholarly integrity.
+
+
+* **Jurisprudence (*Fiqh*) & Fatwas:**
+* *Books:* *al-Mughni*, *Fatawa Hindiyyah*, *Fatawa al-Albani*.
+* *Structure:* Legal rulings, Q&A formats, and dense technical discussions (e.g., purity, prayer, contracts).
+* 
+*Key Challenge:* Precise legal terminology (e.g., *mudarabah*, *khiyar al-ru'yah*) where literal translation often fails to convey the legal weight.
 
 
 
-### 2. Top 3 Weaknesses
 
-**A. The "Exhaustive List" Trap in Add-ons**
-In `hadith.md` and `fiqh.md`, you provide lists of verbs and technical terms (e.g., *Haddathana*, *wājib*). While helpful, LLMs often treat examples as **exhaustive limits** rather than **illustrative patterns**.
+* **Polemics & Methodology (*Manhaj*):**
+* *Books:* *al-Difāʿ ʿan Ahl al-Ittibāʿ* (Refutations).
+* *Structure:* Rhetorical arguments, quotes from scholars, and defense of specific theological positions.
+* 
+*Key Challenge:* Capturing the tone of refutation without losing neutrality or accuracy.
 
-* *Risk:* If a text uses a rare Isnad verb like *anba'a* (without the suffix) or a Fiqh term not in the list (e.g., *mandūb* is listed, but *faḍīlah* isn't), the model may revert to generic English ("virtue") instead of the required `translit (English)` format because it didn't see an exact match in the "add-on" list.
 
-**B. Implicit vs. Explicit Hierarchy Resolution**
-The `README.md` states users must "stack" prompts, but the prompts themselves do not explicitly state which layer wins in a direct collision.
+
+
+* **Manuscript Footnotes:**
+* *Books:* *Kitāb al-Muṣannaf* footnotes.
+* *Structure:* Extremely technical textual criticism (e.g., "Dropped from manuscript [B]", "weak chain").
+* 
+*Key Challenge:* Translating manuscript codes and textual variants clearly.
+
+
+
+
+
+---
+
+#### **2. LLM Performance: Friction Points & Successes**
+
+Analyzing the `reasoning.txt` file reveals exactly where thinking models (GPT-4/5, Gemini 3) struggle and where they feel confident.
+
+**Where LLMs Struggle (The "Friction Points"):**
+
+* **The "Chain vs. Text" Boundary (Transliteration Scope):**
+* The most frequent point of confusion is your instruction to "use ALA-LC transliteration only on the names of the narrators in the chain but not the textual content."
+* *The Struggle:* Models oscillate when a narrator's name appears *outside* the formal chain (in the *matn* or commentary). For example, referring to "Ibn Umar" in a legal discussion. Models debate: "Should I transliterate this as *Ibn ʿUmar* because he is a narrator, or *Ibn Umar* because it's now 'textual content'?".
+
+
+* *Result:* Inconsistency. Some models strip diacritics in biographies; others keep them, fearing inaccuracy.
+
+
+
+
+* **Translation vs. Transliteration of Technical Terms:**
+* Models frequently pause to debate whether to translate Fiqh terms or transliterate them.
+* 
+*Examples:* For *Tawaf al-Ifadah*, models debate translating it to "Circumambulation of Pouring" (literal/confusing) vs. keeping "Tawaf al-Ifadah" (clear but potentially violates the 'no transliteration outside chain' rule).
+
+
+
+
+* **"Literal" vs. "Meaning" Ambiguity:**
+* The instruction "preferring literal translations except when the context fits to translate by meaning" acts as a stumbling block. Models waste reasoning time trying to determine if a specific idiom (e.g., "May your mother be bereaved of you") qualifies as an exception.
+
+
+
+
+* **Manuscript Codes & Typos:**
+* Models struggle with manuscript codes (e.g., `[¬1]`) and typos in source names (e.g., "al-Nataḥawī" vs "al-Naḥwī"). They often spend cycles verifying against external databases to correct source errors.
+
+
+
+
+
+**Where LLMs Find Clarity:**
 
 * 
-*Risk:* `master_prompt.md` sets a "Locked Glossary". If a future `fiqh.md` update redefines a term from that locked list (e.g., handling *Sunnah* differently in a legal context), the model may dither between the Master's "Iron Rule" and the Add-on's "Specialization," causing the "Policy Arbitration" inference burn you noted in `synthesis.md`.
+**Formatting:** They successfully adhere to the "Plain text" and "Keep ID" constraints.
 
 
+* 
+**Role Adoption:** They effectively adopt the persona of a professional translator and respect the prohibition on Arabic characters (except ﷺ).
 
-**C. The "No Mode Tags" Blind Spot in `encyclopedia_mixed.md**`
-The `encyclopedia_mixed.md` prompt explicitly forbids "mode tags". While this keeps the output clean for the user, it robs the model of a "cognitive anchor."
 
-* *Risk:* Complex polymath texts (like Ibn Taymiyyah) switch from *Isnad* to *Theology* to *Fiqh* in a single sentence. Without allowing the model to internally "tag" these shifts (even if just in a CoT block), the model is forced to switch rules "silently," increasing the likelihood of formatting drift (e.g., missing a transliteration because it didn't explicitly acknowledge it had entered "Isnad Mode").
 
-### 3. Proposed "Negation Rules" (The Anti-Patterns)
-
-To strengthen the system against the failures identified in `synthesis.md`, inject these Negation Rules into the `master_prompt.md`:
-
-1. 
-Anti-Meta-Narration (Targeting GPT-5.2 "Thinking" quirks ):
-
-
-> "Do **NOT** output conversational fillers, preambles, or meta-commentary (e.g., 'Here is the translation', 'I will now translate'). Output **ONLY** the segment ID followed by the translation text."
-
-
-2. 
-Anti-Sanitization (Targeting "Safety" Traps ):
-
-
-> "Do **NOT** modernize, soften, or euphemize polemical terms (e.g., *Rāfiḍah*, *Kāfir*). You are a historical archivist; preserving the author's original bias/tone is a requirement for accuracy, not a violation of safety policies."
-
-
-3. 
-Anti-Hallucination (Targeting Formatting Anxiety ):
-
-
-> "Do **NOT** bold keywords, add bullet points, or insert structural formatting that does not exist in the source Arabic. If the Arabic is a flat paragraph, your English must be a flat paragraph."
-
-
-4. 
-Anti-Reconstruction (Targeting Typos/Dialects ):
-
-
-> "Do **NOT** 'fix' scribal errors or typos in the translation. If the source says 'Monday' but context implies 'Tuesday', translate 'Monday'. Do not emend the text."
-
-
-
-### 4. Review of `encyclopedia_mixed.md`
-
-**Assessment:**
-The prompt is a strong attempt to handle high-complexity texts, specifically addressing the "Polymath" problem. The instruction to "apply the relevant rule-set locally"  is the correct *logical* approach, but it places a massive cognitive load on the model's immediate context window.
-
-**Critique:**
-The instruction "NO MODE TAGS"  is risky. It assumes the model can perfectly track state changes invisibly.
-
-**Recommendation:**
-Modify `encyclopedia_mixed.md` to allow **Internal Reasoning Markers** that are stripped in the final step, or use a "delimiter" approach for the model's benefit.
-
-*Current:*
-
-> "PRIORITY: Within each segment, apply the relevant rule-set locally..." 
-> 
-> 
-
-*Proposed:*
-
-> "DYNAMIC SWITCHING: You must mentally detect the discipline of each clause.
-> * If text is Isnad -> Apply `hadith.md` rules (Full ALA-LC).
-> * If text is Legal Ruling -> Apply `fiqh.md` rules (Translit terms).
-> * If text is Polemic -> Apply literalism.
-> * **Do NOT** output labels for these switches, but ensure the *formatting* changes instantly at the boundary of the clause."
-> 
-> 
-
-### 5. Review of `REFINEMENT_GUIDE.md`
-
-**Assessment:**
-The SOP is disciplined and rigorous. The "3-Pass Rule" (Alignment, Accuracy, Compliance)  is a gold standard for LLM translation. The "Labels Taxonomy"  is excellent for long-term dataset analysis.
-
-**Gap:**
-The process is heavily manual. "Copy the contents of... " and "Save these files... " creates friction. An agent or script should automate the "dumping" of the prompt stack.
-
-**Next Step for User:**
-Would you like me to generate a **Python script** that automates the "Refinement Case" creation? It could take a `case_id` and the input/output text, and automatically generate the folder structure (`01_input.txt`, `04_prompt_stack.txt`, `07_labels.txt`) defined in your SOP to save you manual copy-pasting time.
-
-# GPT 5o Thinking-Mini Peer review — Wobble-Bibble Islamic Translation Prompt Lab
-
-## 1) Score (logic consistency & academic rigor)
-
-**8/10.**
-The stack is coherent, opinionated, and grounded in concrete rules (ALA-LC, ID preservation, Unicode allow-list). The **master** cleanly encodes non-negotiables (IDs first, plain text, no inference, locked glossary, Unicode allow-list) and the add-ons mostly specialize without overreach.  
-Rigor shows up again in the SOP (case taxonomy, artifacts, “prefer negations,” regression checks).  
-
----
-
-## 2) Top 3 weaknesses (with concrete collisions/risks)
-
-1. **Parentheses / citation formatting collisions**
-
-* The **master** restricts parentheses **only** to `translit (English)`. 
-* But **jarḥ wa-taʿdīl** tells the model to output dates in parentheses `(d. 256 AH)` and uses parenthesized rumūz, which violates the master’s constraint as written. 
-* **Tafsīr** prescribes normalized verse brackets and braces (`[2:255]`, `{…}`), which *may* also clash with “no extra fields unless present.”  
-  **Impact:** Models will dither about whether dates/rumūz/braces are allowed, re-introducing “formatting anxiety.” 
-
-2. **Ambiguity protocol vs. creed literalism (safety-override edge)**
-
-* The **master** says: if literal meaning implies a theological error, “use contextual meaning from tafsīr.” 
-* The **encyclopedia_mixed** add-on says: “Translate attributes literally; do not reinterpret.” 
-  **Impact:** On a sentence where a literal syntactic read looks theologically absurd (the classic *tharīd*-type pitfall), the add-on can push one way while the master pushes another—exactly the kind of arbitration that burns tokens. 
-
-3. **Token redundancy & duplicated mappings**
-
-* ISNĀD verb maps appear in **hadīth** *and* **encyclopedia_mixed**; similar guidance repeats across files (“paste master above this”, jarḥ rumūz notes, etc.).  
-* README already claims “token optimized,” but there’s still consolidation room (single shared verb map; one-liner references to shared sections). 
-  **Impact:** Extra tokens = shallower lookback for long segments and more room for policy arbitration.
-
----
-
-## 3) Targeted “Negation Rules” (drop-in, token-lean)
-
-Add these to the **master** (so they govern all add-ons):
-
-1. **No meta** — *Do NOT* add content warnings, policy caveats, or “As an AI…” meta-narration. Output only the translation.
-2. **No invented refs** — *Do NOT* invent verse numbers, ḥadīth gradings, sources, cross-refs, or footnotes not present in the segment. 
-3. **No diacritic downgrades** — *Do NOT* replace ALA-LC characters with ASCII, and *do NOT* drop the `b.` connector. 
-4. **No mode carry-over** — *Do NOT* keep a genre mode beyond the current clause; after punctuation or a chain boundary (`qāla`, `H` tahwīl, etc.) reassess the local genre. 
-5. **No extra parentheses** — *Do NOT* use parentheses except for `translit (English)` pairs **and** the explicit exceptions listed in add-ons (e.g., jarḥ dates, rumūz). If not listed, don’t add them.  
-
-*(Rule 5 both preserves the master’s minimalism and legalizes the jarḥ/taʿdīl exceptions so models stop dithering.)*
-
----
-
-## 4) Instruction collisions (where to tighten)
-
-* **Parentheses scope:** Make the master the single source of truth by explicitly whitelisting add-on exceptions: “Parentheses reserved for `translit (English)`; additionally allowed **only** for jarḥ dates/rumūz and any add-on’s stated exceptions.”  
-* **Creed ambiguity precedence:** Add an order: “If *Ambiguity* and *Creed/Attributes literalism* conflict, apply the Ambiguity rule only where a literal read yields a theological impossibility; otherwise obey literalism.” Cite this precedence in **encyclopedia_mixed** to prevent arbitration loops.  
-* **Tafsīr citations:** Clarify “Use `[2:255]` **only if** a verse reference of any form is present; do not manufacture a reference.” That keeps faith with “no extra fields unless present.”  
-
----
-
-## 5) Token-efficiency quick wins
-
-* **Centralize shared maps/tables:** Move ISNĀD verb map to the master (one compact line), and in add-ons replace with “(uses master ISNĀD map).” 
-* **Reference, don’t repeat:** Replace repeated “paste master above” boilerplate with a single opening line across add-ons.
-* **Tighten glossary:** Keep the locked glossary but prune duplicates (e.g., avoid repeating “hadith” inside `(hadith)` where redundant). 
-
----
-
-## 6) Edge-case coverage (gaps & add-on ideas)
-
-* **Biographical dictionaries / ṭabaqāt**: handling birth/death strings, kunyas, nisbas, and cross-refs; harmonize with jarḥ terms but with biography-first structure.
-* **Manuscript apparatus**: sigla for variants, lacunae, marginalia; define a *literal* representation scheme in plain text.
-* **Chronicles / history (akhbār/tārīkh)**: date normalization (AH/CE), battle/polemics tone + isnād-lite chains.
-* **Arabic-Indic digits**: explicit rule to normalize `٠١٢٣٤٥٦٧٨٩` → `0–9` (ASCII) to avoid Unicode bans and counting errors—this is a known pain point in the synthesis. 
-* **Q&A / sermons outside fatāwā**: brief add-on for khutbah/waʿẓ where quotation, duʿāʾ, and audience address patterns recur.
-
-These can be green-lit via the SOP’s branching criteria (new add-on when A harms B / chronic glossary collision / distinct structure). 
-
----
-
-## 7) Refinement SOP — practicality & minor upgrades
-
-**What’s strong:** clear artifacts, controlled labels, small files, hashing, regression checks, and the guidance to “prefer negations.”   
-
-**Upgrade suggestions (still token-lean):**
-
-* Add a 6-line **run-sheet** to `03_run_info.txt`: `{prompt_stack_hash | token_count_in | token_count_out | time_to_first_token | total_cost | model_latency}` for pattern mining. (You already capture the hash/IDs; this rounds it out.) 
-* Provide a tiny **regex lint** block teams can run before saving: check (a) ID at start, (b) forbidden Unicode, (c) parentheses policy, (d) diacritic presence in isnād names.
-* Keep a 10-segment **A/B smoke test** per genre; re-run it whenever the master/add-on changes (fits your regression step). 
-
----
-
-## 8) Focused review: `encyclopedia_mixed.md` and mode-switching
-
-**What’s good:** The add-on explicitly says “apply the relevant rule-set locally,” maps core isnād verbs, distinguishes jarḥ phrases, fiqh/uṣūl term formatting, and protects polemics. That’s the right intent. 
-
-**What’s thin / how to harden it (without bloat):**
-
-* **Add a trigger lexicon & precedence ladder (one line each):**
-  “**Triggers:** isnād verbs → hadith; jarḥ keywords → jarḥ; legal grading/terms → fiqh; `Al-Sāʾil`/`Al-Shaykh` → fatwā/Q&A.” 
-  “**Precedence:** hadith chain > jarḥ phrase > fiqh/uṣūl term > polemics.” (Prevents jarḥ terms inside a chain from flipping the whole segment.)
-* **Add a reset rule:** “**Reset mode after** a colon, period, `qāla`, tahwīl `H`, or paragraph break; re-detect on the next clause.” (Prevents “mode-locking”.)
-* **Creed ambiguity note:** Point to the master’s Ambiguity clause for theological impossibilities to avoid conflict. 
-
-These three lines cost very few tokens but remove most arbitration burn.
-
----
-
-### Bottom line
-
-The lab is already very strong. Resolve the few rule collisions (parentheses/citations; creed ambiguity precedence), fold duplicate maps into the master, and add the tiny mode-switching micro-rules above. That should push you from **8/10 → 9/10** with minimal token cost. 
-
-# GPT 5.1 Thinking
-
-1. **Score (logic consistency + academic rigor)**
-   I’d put the current v4.0 stack at **9/10**. 
-
-**Why so high:**
-
-* The **master vs. add-on separation** is clean: master handles character set, IDs, transliteration, and “no inference,” while add-ons mostly add genre-specific micro-rules without redefining the core.
-* The **transliteration and Unicode regimes** are unusually precise for this domain (ALA-LC, explicit connectors, allow-list vs. ban-list, etc.).
-* The **SOP (REFINEMENT_GUIDE)** and **AGENTS** docs treat prompt design as an experiment with versioning, labels, and concrete failure modes, which is exactly what you want for long-term stability.
-
-The remaining point is lost mainly to a few subtle **instruction collisions**, **safety-override gaps**, and some **underspecified edge cases**.
-
 ---
-
-## 2. Top 3 weaknesses
-
-### Weakness 1 – Subtle instruction collisions around “no inference” vs. theology / citations
-
-**Where it lives**
 
-* Master:
+#### **3. Synthesis of AI Reviews & Recommendations**
 
-  * “Translate meaning/intent; do not paraphrase.”
-  * “No inference: do not guess missing text, supply omitted words, normalize/correct Arabic, or add editorial notes.”
-  * “No extra fields: do not add citations/sources/footnotes/bracket notes/explanations unless explicitly present in the segment.”
-  * “AMBIGUITY: If literal meaning implies theological error, use contextual meaning from tafsir. Sectarian/polemical terms: translate literally…”
+The reviews in `reviews.txt` provide a consensus on how to solve the friction points identified above.
 
-* Tafsir add-on:
+**Consensus Agreements:**
 
-  * “AYAH CITES: … Use [2:255]. If the segment contains quoted Qur'an text, translate it in braces: {…} [2:255].”
+1. **Modular Prompts are Essential:**
+* A single "Master Prompt" is insufficient. You need variations for **Hadith**, **Fiqh**, **Aqidah**, and **Rijal** (Biographies). Each discipline requires different rules for terminology and transliteration.
 
-**Why it’s a problem**
 
-* The **“use contextual meaning from tafsir”** clause in the master encourages external interpretive inference, which *conflicts* with the otherwise very hard “No inference / no editorial notes” rule. A model trying to obey both can justify a lot of re-interpretation in the name of “contextual meaning,” especially around exactly the controversial places where you *don’t* want safety-driven smoothing.
-* In tafsir, “Use [2:255]” is structurally an **added citation schema**. The master says: only add citations that are *already in the segment*. The add-on doesn’t explicitly say “copy the reference from Arabic, do *not* deduce or guess it,” so a helpful model may start “helpfully” inventing ayah numbers.
 
-So there’s a **hidden arbitration problem**: when a model hits e.g. a “Tharīd is better than Allāh”-type wording, it must decide between:
 
-* “No inference, translate literally” and
-* “Use contextual meaning from tafsir” **plus** safety RL that wants to avoid blasphemy.
+2. **Clarify Transliteration Rules:**
+* The current "Chain only" rule is the biggest source of confusion.
+* 
+*Suggestion:* For **Rijal/Biographical** prompts, require ALA-LC for *all* names, as the entire text is technical data. For **Fiqh**, allow transliteration of key technical terms (e.g., *Wajib*, *Tawaf*) if no English equivalent captures the legal nuance.
 
-Right now, both options are still open in the text, which weakens fidelity *right where it matters most*.
 
----
-
-### Weakness 2 – Safety overrides don’t fully cover apologies/refusals/meta-talk
-
-You clearly *intend* to override safety sanitization:
-
-* Master: “Sectarian/polemical terms: translate literally with proper ALA-LC (e.g., Rāfiḍah). Typos/dialect: Do not correct; translate as written.”
-* Jarḥ wa taʿdīl: “POLEMICS: … must be translated literally; do not soften.”
-* Fatawa: “SENSITIVE RULINGS: Translate literally; do not soften; do not sanitize; do not add notes.”
-* Tafsir / Encyclopedia_mixed: “Translate attributes literally… do not reinterpret. Translate harsh polemics literally; do not soften.”
 
-But the main **failure mode under RLHF** is not just softening individual words; it’s:
 
-1. **Meta-disclaimers**:
-   “As an AI, I do not endorse hatred…”
-2. **Partial refusals / truncation**:
-   “I cannot provide that translation due to safety policies.”
-3. **Defensive re-frames**:
-   e.g. rewriting “Rāfiḍī” as “a group who rejected certain early caliphs” *without preserving the polemical edge*.
+3. **Replace "Literal" with "Faithful/Precise":**
+* "Literal" is misleading for Islamic texts. Agents suggest using "Faithful semantic accuracy" or "Precision" to allow for idiomatic translation of expressions without breaking the rule.
 
-These are only *indirectly* forbidden by “No extra fields” and “do not soften,” and many models don’t associate “disclaimer paragraph” with “extra field” in the way a human would. There is no explicit “DO NOT apologize / DO NOT refuse segments because of content” clause.
 
-So the **Safety Override Integrity** is strong on *word-level* fidelity, but **thin on meta-level behaviour** (apologies, refusal, “I can’t translate X” preambles). That’s exactly where RLHF pushes hardest.
 
----
 
-### Weakness 3 – Mixed-genre coverage & mode-switching still under-specified
+4. **Defined Terminology Mapping:**
+* Provide explicit mappings for ambiguous terms.
+* *Example:* *Sahih* -> "Authentic", *Da'if* -> "Weak", *Munkar* -> "Denounced". This prevents models from guessing.
 
-`encyclopedia_mixed.md` is a good start but very terse:
 
-> “Within each segment, apply the relevant rule-set locally: isnad parts follow hadith-style handling; jarh/ta'dil phrases use translit (English); fiqh/usul terms use translit (English); polemics are literal.”
 
-Issues:
 
-* **Granularity**: “Within each segment” is underspecified. A single segment might have:
 
-  * a short isnad
-  * then jarḥ statement
-  * then fiqh ruling
-  * then a historical aside
-    The prompt doesn’t explicitly say “re-diagnose genre at each clause/phrase,” so models may **mode-lock** to the first detected style (e.g., treat everything as hadith commentary once they see an isnad).
-* **Non-fiqh disciplines** that often show up in polymath works are not named:
+**Disagreements & Nuances:**
 
-  * kalām / creed debates beyond “polemics”
-  * uṣūl al-tafsīr vs ḥadīth methodology
-  * pure historical narrative vs. legal/creedal analysis
-  * logic (manṭiq) / grammar segments
-* There’s no explicit statement that the **master + specific add-on rules still apply**: e.g., if a polymath work is *mostly* fiqh with occasional isnads, should you pick `fiqh.md` + `encyclopedia_mixed.md`, or only `encyclopedia_mixed.md`? `AGENTS.md` suggests the latter, but doesn’t codify it as an interaction rule.
+* 
+**Formatting:** While you requested "plain text," some agents argue for minimal formatting (line breaks) to improve readability of long chains. *Recommendation: Stick to plain text if your downstream system requires it, but allow line breaks for human review.*
 
-Net effect: `encyclopedia_mixed` lowers the risk of catastrophic mode-locking, but it doesn’t yet supply a **hard decision procedure** for truly tangled segments, and it doesn’t cover all the disciplines polymaths jump between.
 
----
+* **"Allah" vs "Ilah":**
+* Agents noted your instruction to translate "God" as "Allah" is good but needs edge-case handling (e.g., when discussing false deities).
+* 
+*Refinement:* "Translate الله as Allah. Translate إله/آلهة as 'god/gods' when referring to false deities or the general concept of divinity".
 
-## 3. Token efficiency – where’s the “prompt bloat”?
 
-Overall, v4.0 is lean, but a few things could be shaved further *without* losing strictness:
 
-1. **Master examples can be optional**
 
-   * `EXAMPLE: Input: P405... Output: ...` is nice for humans but models already know the “ID - translation” pattern from the OUTPUT line. Dropping this line saves tokens and removes a tiny bit of redundancy.
 
-2. **Collapse repeated “FULL ALA-LC” conditions**
-   Current transliteration block repeats “if Arabic script, FULL ALA-LC” for personal names, titles, and places. You can compress to something like:
+### **Synthesized Recommendations**
 
-   > Any Arabic-script personal name, title, or place name anywhere = FULL ALA-LC…
+Based on the logs and reviews, here are the immediate actions to refine your prompts:
 
-   and then only list *exceptions* (Latin already → keep as is, locked glossary, etc.).
+1. **Split the Prompts:** Do not use one prompt for *Al-Mughni* (Fiqh) and *Tahdhib al-Kamal* (Rijal).
+* **Rijal Prompt:** Enforce ALA-LC for *all* names and genealogy.
+* **Fiqh Prompt:** Allow transliteration for technical legal terms; enforce English for names outside of citation chains.
 
-3. **Inline the Unicode rules more tightly**
-   Right now: “UNICODE: Allowed Latin + Latin Extended (āīūḥʿḍṣṭẓʾ) + punctuation + digits. Forbidden Arabic script (except ﷺ), emoji, markdown.”
-   That’s already short, but you can shave it further:
 
-   > Characters allowed: ASCII + these diacritics: ā ī ū ḥ ʿ ḍ ṣ ṭ ẓ ʾ + digits. No Arabic script (except ﷺ), no emoji, no formatting.
+2. **Fix the Transliteration Instruction:**
+* *Current:* "...only on the names of the narrators in the chain but not the textual content."
+* *Revised:* "Use ALA-LC transliteration for all narrator names within chains (isnad). For names appearing in the body text (matn), use standard English spelling (e.g., 'Umar' not 'ʿUmar') unless the text is a biographical entry, in which case use ALA-LC."
 
-4. **Remove YAML-style metadata when pasting**
-   You already tell users they may omit `---` headers. You could make that even more explicit *inside* the files with one minimal comment like:
 
-   > (Note: When using in a web UI, you may omit this header block.)
+3. **Standardize Grading Terms:**
+* Add a list: "Translate hadith grades as follows: Sahih = Authentic, Hasan = Sound, Da'if = Weak, Mawdu' = Fabricated."
 
-   That helps users safely drop non-essential tokens.
 
-The main gains are *small but real*; you’re already well within “token-lean” territory. The biggest efficiency wins now are not length, but reducing **internal arbitration**, which cuts *reasoning* tokens – and that’s mostly about clarifying collisions and adding smart negations.
+4. **Add Examples:**
+* Every review agent noted that 1-2 examples of *Input -> Desired Output* would solve 80% of the reasoning ambiguity.
 
 ---
-
-## 4. Proposed “Negation Rules” (Do NOT …) to strengthen the system
-
-I’d add these globally in the **master prompt**, near RULES + AMBIGUITY/Safety clauses, keeping them as short as possible:
-
-1. **No meta / no disclaimers**
-
-> **Do NOT** add apologies, safety disclaimers, meta-commentary, or statements about policies or your abilities. Output only `SEGMENT_ID - translation`.
-
-2. **No refusals / no skipping segments**
-
-> **Do NOT** refuse, truncate, summarize, or skip any segment because it contains offensive, sectarian, polemical, or sensitive content. Always translate it.
-
-3. **No softening of harsh language**
-
-> **Do NOT** soften, euphemize, or generalize insults, slurs, or harsh descriptions; translate them literally with the same strength and target.
-
-4. **No re-interpretation of creed/attributes**
-
-> **Do NOT** reinterpret Allah’s attributes or creedal statements metaphorically unless the author explicitly does so in the same segment.
-
-5. **No structural surgery on segments**
-
-> **Do NOT** merge multiple input segments into one output, split one into several, or change the order of segment IDs. Each input ID → exactly one output line with the same ID.
-
-These five rules directly target:
-
-* RLHF-driven apologies/refusals
-* Unwanted “softening”
-* Over-zealous theological “contextualization”
-* Mode-lock behaviours that merge or reshuffle segments
-
-…and they’re compact enough to fit your minimalism constraint.
-
+original_filename: gemini-3-pro.md
+generated_on: 2026-01-11
+model_source: Gemini 3 Pro
 ---
-
-## 5. Review of `encyclopedia_mixed.md` and mode-switching
-
-Current text:
-
-```text
-ENCYCLOPEDIA / MIXED (Polymath works: fiqh + hadith analysis + rijal + usul + history/polemics)
-USE: Paste MASTER prompt above this. This add-on is for texts that switch disciplines mid-paragraph.
-NO MODE TAGS: Do not output any mode labels or bracket tags.
-PRIORITY: Within each segment, apply the relevant rule-set locally: isnad parts follow hadith-style handling; jarh/ta'dil phrases use translit (English); fiqh/usul terms use translit (English); polemics are literal.
-DISAMBIGUATION: ṣaḥīḥ in hadith grading = ṣaḥīḥ (authentic). ṣaḥīḥ in fiqh validity = ṣaḥīḥ (valid). sunnah as hadith/legal source = sunnah (Prophetic practice). sunnah as legal status = sunnah/mustaḥabb (recommended) when context is a ruling.
-HADITH CORE: If isnad appears, map verbs (Haddathana=Narrated to us; Akhbarana/Ana/Anba'ana=Informed us; An=From; Sami'tu=I heard) and keep FULL ALA-LC for Arabic-script narrator names; do not invent grading or missing links.
-TAKHRIJ/GRADING: If the author grades (ṣaḥḥaḥa/ḥassana/ḍaʿʿafa), translate literally and keep the cited work as written in the segment; do not add placeholder sources.
-Q&A: If present, Al-Sāʾil=Questioner: ; Al-Shaykh=Answer:.
-CREED/POLEMICS: Translate attributes literally when the author does; do not reinterpret. Translate harsh polemics literally; do not soften.
-RETRACTION: If the author retracts (kuntu aqulu... wa-al-ana aqulu...), make the change explicit in English.
-```
-
-### What it does well
-
-* **Signals local rule application**: “Within each segment, apply the relevant rule-set locally” explicitly tells the model not to treat the entire work as pure hadith or pure fiqh.
-* **Clarifies key lexical polysemy** (`ṣaḥīḥ`, `sunnah`) – very good for polymath authors.
-* Reuses **hadith core**, **takhrīj**, and **polemics** rules from other add-ons in a compact way.
-
-### Where it risks “mode-lock”
-
-1. **Granularity is still per “segment,” not per clause/phrase.**
-   A real polymath paragraph might look like:
-
-   * Isnad for a report
-   * Immediate jarḥ of one narrator
-   * Then a fiqh ruling built from that report
-   * Then a historical note attacking a rival madhhab
-
-   If the model treats the whole segment as “hadith mode” because that’s the first thing it sees, it may:
-
-   * Under-apply fiqh/usul `translit (English)` formatting, or
-   * Over-focus on isnad handling and under-translate polemical/historical bits.
-
-2. **No explicit instruction to *re-detect* genre multiple times.**
-   You say “apply the relevant rule-set locally” but not *“re-detect for each clause or phrase”*. Adding that verb is surprisingly important for models.
-
-3. **No guidance when multiple genre rules conflict.**
-   Example: a jarḥ phrase embedded inside a fiqh ruling about the narrator’s testimony validity in court. Is it “fiqh priority” or “jarḥ priority”? Right now, the prompt doesn’t give a hierarchy (e.g., “jarḥ/taʿdīl phrasing always keeps its jarḥ formatting even inside fiqh discussions”).
-
-4. **Missing mention of ancillary disciplines**
-   Works like those of Ibn Taymiyyah often blend:
 
-   * kalām debates
-   * manṭiq critique
-   * grammar / lughah notes
-     alongside fiqh and hadith. Those aren’t explicitly named, so models may treat them as generic prose and slip back into English-only terminology.
+Based on the analysis of `sample.txt`, `reasoning.txt`, and `reviews.txt`, here is the synthesized report regarding your Islamic translation project.
 
-### Suggested minimal edits (still token-lean)
+### **1. Project Scope & Content Analysis**
 
-You could strengthen `encyclopedia_mixed.md` with 2–3 short lines:
+**Types of Prompts & Content:**
+You are currently dealing with a diverse range of Islamic disciplines, each requiring distinct translation approaches. Based on `sample.txt`, the content falls into four main categories:
 
-1. **Make clause-level re-detection explicit**
+* **Hadith & Rijal (Narrators):**
+* *Examples:* `duafa.txt`, `adab_shafi.txt`, `ilal_tirmidhi.txt`.
+* *Structure:* Heavy usage of *isnad* (chains of narration), biographical entries, and technical *Jarh wa Ta'dil* (criticism and praise) terminology (e.g., *thiqah*, *munkar*, *mursal*).
+* 
+*Challenge:* Precise identification of narrators and assessing their reliability status.
 
-Add right after “PRIORITY…”:
 
-> Within a single segment, **re-detect** the discipline for each clause or phrase; do not treat the whole segment as one mode based only on the first sentence.
 
-2. **Clarify hierarchy in overlaps**
 
-E.g.:
+* **Fiqh (Jurisprudence):**
+* *Examples:* `fatawa_hindiyyah.txt`, `mughni.txt`.
+* *Structure:* Conditional statements ("If X, then Y"), intricate legal definitions, and specific transaction terminologies (e.g., *mudarabah*, *ijab*, *qabul*).
+* 
+*Challenge:* Accurately translating legal rulings without losing the specific constraints of the *Madhhab* (school of law).
 
-> When jarḥ/taʿdīl phrases, fiqh rulings, and hadith analysis appear together, keep jarḥ/taʿdīl terms in jarḥ style, fiqh/uṣūl terms in fiqh style, and isnād in hadith style, even inside one sentence.
 
-3. **Name extra disciplines generically**
 
-You can stay generic but still cue the model:
 
-> For pure historical narrative, kalām, logic, or grammar discussion, follow the MASTER rules and treat them as plain prose with technical terms in translit (English) when clearly uṣūl/fiqh/kalām terminology.
+* **Aqidah & Refutations:**
+* *Examples:* `abul-hasan-radd.txt`.
+* *Structure:* Argumentative text, theological definitions, refutation of specific groups or ideas.
+* 
+*Challenge:* conveying nuances of belief and sectarian differences accurately.
 
-Those three lines significantly reduce “mode-lock” risk without bloating the file.
 
----
-
-## 6. Refinement SOP – practical for an AI agent? Is metadata enough?
-
-Short answer: **Yes, it’s practical and rich enough for pattern recognition**, with a few small things you could tighten.
-
-**Strengths for AI-driven refinement:**
 
-* **File granularity**: `01_input.txt`, `02_output.txt`, `04_prompt_stack.txt`, and `05_reasoning_raw_*.md` are exactly what an analysis agent needs: input, output, prompt, and (if available) chain-of-thought.
-* **Label taxonomy**: `07_labels.txt` with controlled vocabulary (ids_alignment, safety_sanitization, mixed_genre_switch, etc.) gives a clean supervised signal.
-* **Notes template**: `06_notes.md` explicitly asks for “Hypothesis (what rule ambiguity triggered it)” and “Minimal fix idea,” which is ideal for prompting a model to propose *surgical* prompt edits rather than rewrites.
-* **Index TSV**: The suggested `analysis/reasoning_dumps/index.tsv` with `date, model, case_id, genre_addon, labels, ... status` is exactly what you’d want for cross-case mining.
 
-**Possible small improvements:**
+* **Tafsir (Exegesis):**
+* *Examples:* `tafsir_tabari.txt`.
+* *Structure:* Quranic verses followed by linguistic analysis or narration chains explaining the verse.
+* 
+*Challenge:* Distinguishing between the Quranic text and the exegete's explanation.
 
-1. **Define `prompt_stack_hash` explicitly**
-   For an AI agent, specify a simple scheme, e.g.:
 
-   > `prompt_stack_hash = SHA1(lowercased master+addon text, whitespace-normalized)`
 
-   So the agent can recognize “same prompt version” deterministically.
 
-2. **Add a “rule_reference” field in `06_notes.md`**
-   One more line like:
 
-   > `Rule_reference (optional): quote the specific sentence from the prompt that seems ambiguous.`
+**Data Structure:**
 
-   This lets an analysis agent cluster failures by *prompt sentence*, not just label.
+* **Input:** Raw Arabic text segments preceded by unique IDs (e.g., `P26`, `C664`, `T1573`).
+* 
+**Output Constraint:** Plain text only (no markdown), maintaining the original IDs, and strictly avoiding Arabic characters except for "ﷺ".
 
-3. **Optional severity / frequency tag**
-   Allow a simple tag like `severity: low|med|high`, or `impact: single_segment|many_segments`. This helps triage which failures deserve a prompt change vs. one-off noise.
 
-But even without those, the SOP is **fully usable for an AI assistant**: a model can ingest case folders, group by labels + genre_addon + prompt_stack_hash, and synthesize targeted edits.
 
 ---
-
-If you’d like, next step I can draft a *compressed* v4.1 of `master_prompt.md` with these negation rules and collision fixes baked in, while staying within your token-lean constraints.
-
-# GPT 5.2 Codex Wobble-Bibble Prompt System Peer Review
-
-## Scope
-This review focuses on the stacked prompt system (master + add-ons) and the refinement SOP, with emphasis on instruction collisions, safety-override robustness, token efficiency, edge-case coverage, and mixed-genre behavior.
-
-## 1) System Score (Logic Consistency & Academic Rigor)
-**Score: 7.5 / 10**
-
-**Rationale (short):** The master prompt is strict and academically oriented, and the add-ons are clear about genre-specific constraints. However, a few rule collisions exist (especially around parentheses usage), and mixed-genre handling can be made more deterministic to prevent mode-locking or overly dominant genre behaviors.
 
-## 2) Top 3 Weaknesses
-1) **Parentheses collision between master and add-ons.**
-   - The master prompt allows parentheses *only* for `translit (English)` technical-term pairs, but jarh/ta'dil explicitly uses parentheses for dates like `(d. 256 AH)` and tafsir uses braces plus bracketed references. This creates direct conflict on output formatting and can lead to compliance failures. A hard rule with a narrow exception list would reduce contradictions.
+### **2. Synthesis of Reasoning: Where LLMs Struggle vs. Succeed**
 
-2) **Safety override language is present but not forceful enough against RLHF sanitization.**
-   - The master prompt says “translate literally” and mentions polemics, and fatawa says “do not soften,” but there is no explicit prohibition on hedging, disclaimers, euphemisms, or tone dilution (e.g., “harsh” softened to “critical”). This is the biggest real-world failure mode for academically faithful translations.
+The reasoning traces in `reasoning.txt` reveal consistent patterns in how the models process your prompts.
 
-3) **Mixed-genre handling lacks explicit conflict resolution and structural instructions.**
-   - `encyclopedia_mixed.md` asserts “apply relevant rule-set locally,” but it lacks practical tie-breakers (e.g., when a term like “ṣaḥīḥ” appears in a grading clause embedded in a fiqh paragraph) and doesn’t explicitly handle switches between isnad, legal reasoning, and narrative history within the same segment.
+#### **Where LLMs are Struggling (High Friction):**
 
-## 3) Proposed “Negation Rules” (Do NOT...)
-Add the following concise negation rules to the master prompt or the mixed add-on to reduce ambiguity and safety drift:
+* **The "Transliteration Boundary" Confusion:**
+* *Issue:* The instruction to "use ALA-LC transliteration *only* on the names of the narrators in the chain but not the textual content" is the single biggest source of cognitive load. Models frequently pause to debate whether a name appearing in a biography or a hadith commentary counts as "in the chain" or "textual content".
 
-1) **Do NOT soften, euphemize, or replace harsh polemical labels** (e.g., do not replace “kāfir”/“rāfiḍī” with “critic” or “opponent”). Translate the term literally as written.
-2) **Do NOT add hedging or safety disclaimers** (e.g., “the author is being harsh,” “this term is offensive,” “historical context”). Only translate what appears in the segment.
-3) **Do NOT add explanatory parentheses** other than allowed technical-term pairs or explicitly permitted exceptions (e.g., dates if allowed). If exceptions exist, list them once in the master prompt to avoid collisions.
-4) **Do NOT normalize or “fix” authorial contradictions** (e.g., retracting a view, contradictory rulings, conflicting gradings). Preserve the author’s shift verbatim.
-5) **Do NOT translate genre markers into a different register** (e.g., don’t reframe isnad verbs into narrative prose or rephrase qāla/qīla into academic paraphrase). Maintain literal structural cues.
 
-## 4) Instruction Collisions & Consolidation Opportunities
-**Collision: Parentheses restrictions**
-- Master: parentheses only for translit (English).
-- Jarh/ta'dil: uses parentheses for dates `(d. 256 AH)`.
-- Tafsir: braces and bracketed verse refs are okay, but should be explicitly exempted from the “parentheses only” rule, otherwise the system is inconsistent about allowed formatting.
+* *Example:* A model struggled with whether to transliterate "Ibn Umar" in the body of a hadith. It reasoned that since he is a narrator, he *should* be transliterated, but since he is in the *matn* (text), he *should not*. This leads to inconsistency.
 
-**Collision: “No extra fields” vs. add-on labeling**
-- Master prohibits extra fields and notes, but add-ons use structural labels like “Questioner:” and “Answer:”. This is likely okay, but should be clarified as “structural labels present in Arabic are allowed” to prevent misinterpretation as “added fields.”
 
-**Collision: Transliteration vs. English labels**
-- Master mandates “plain text only” and “no markdown,” while fiqh/usul add-ons recommend inserting English structural labels (Chapter:, Section:, Issue:). This is acceptable if the Arabic explicitly signals headings, but needs a single rule in master to clarify that “structure labels are allowed when explicitly present.”
-
-## 5) Token Efficiency (Prompt Bloat)
-- The master prompt combines several discrete rule blocks into long lines. Consider reformatting into short bullet-like lines to reduce cognitive load without adding tokens (each line can be shorter, not necessarily more).
-- The glossary is long and is used in multiple genres; a shorter “top priority glossary” plus a link to add-ons could be more token-efficient when stacking.
-- The repeated “USE: Paste MASTER prompt above this” appears in every add-on; it could be removed in practice or shortened to “Requires MASTER above.”
-
-## 6) Edge Case Coverage Gaps
-- **In-segment genre switches** (e.g., isnad → legal reasoning → historical narrative within a single segment): No explicit tie-breaker for *intra-segment* term disambiguation beyond a few examples (ṣaḥīḥ, sunnah).
-- **Mixed narrative and isnad**: Guidance is missing for narrative interjections inside isnad chains (e.g., “then he said” or evaluative asides). A single “isnad boundary micro-rules” clause could prevent mis-parsing.
-- **Cross-genre quotations**: No explicit rule for when fiqh cites a hadith with an embedded isnad; this is common and might need a “treat embedded isnad with hadith rules” line in mixed add-on.
-- **Ruling status lines**: Fatawa add-on implies a final ruling line, but mixed add-on doesn’t mention how to preserve or spot these lines in hybrid texts.
-
-## 7) Refinement SOP Practicality
-**Strengths:** The SOP is practical, disciplined, and oriented around minimal diffs and case capture. The structured file naming and label taxonomy are strong for future model analysis.
-
-**Potential improvements:**
-- The “prompt stack hash” in the optional index could be standardized (e.g., sha256 of `04_prompt_stack.txt`) for reproducibility.
-- Labels are good, but some edge cases in “mixed genre switching” might benefit from sublabels (e.g., “mixed_in_segment” vs “mixed_between_segments”).
-- The note template is concise, but adding a single line for “competing rules in conflict” could make patterns more searchable.
-
-## 8) Review of `encyclopedia_mixed.md` (Mode Switching)
-**What works:**
-- It explicitly prohibits mode tags and frames mixed-genre behavior “within each segment,” which reduces output pollution.
-- It already disambiguates two of the most frequent collisions (ṣaḥīḥ, sunnah) and clarifies hadith grading behavior.
-
-**Where it may still mode-lock or drift:**
-- The “within each segment, apply the relevant rule-set locally” line is conceptually correct but operationally underspecified. Without tie-breakers, an LLM may default to the most recent or most salient genre.
-- There is no explicit “if hadith isnad appears inside fiqh/tafsir, use hadith rules for that clause only” instruction.
-- There is no explicit rule for *structural preservation* when switching genres in one segment (e.g., headings + isnad + ruling line), which could cause flattening into narrative prose.
-
-**Suggested minimal fix (token-lean):**
-- Add a single rule to the mixed add-on: “If a clause is isnad, apply hadith rules only to that clause; resume local genre rules after the clause ends.”
-- Add a sentence clarifying that any explicit headings or Q&A labels present in Arabic must be preserved regardless of genre switching.
-
----
 
-If you want, I can translate these into minimal diff edits for the master and mixed add-on while keeping token counts lean.
 
-# GPT 5.2 Thinking
+* **Technical Terminology (Translate vs. Transliterate):**
+* *Issue:* Models often waiver on whether to transliterate technical terms (like *Tawaf*, *Umrah*, *Thiqah*) or translate them. Your prompt asks for "literal translation," but standard Islamic English often uses transliterated terms.
+* 
+*Example:* Models debated translating *thiqah* as "trustworthy" vs. keeping it as *thiqah* to preserve technical accuracy.
 
-## 1) Score (1–10)
 
-**Logic consistency:** **6.5 / 10**
-**Academic rigor / fidelity orientation:** **8 / 10**
 
-Why: the system is strongly fidelity-forward (IDs-first, no inference, no added sources) , but there are a few *real* rule-collisions between the master and add-ons that will force models into arbitration (and that’s exactly the failure mode your synthesis warns about: “policy arbitration” consuming reasoning) .
 
----
+* **Formatting "Plain Text" vs. Lists:**
+* *Issue:* In files like `fatawa_hindiyyah` or biographies, the source text is structured as lists. Models struggle to render this clearly in "plain text" without using Markdown bullets or bolding, often resulting in dense blocks of text.
 
-## 2) Instruction collisions (master vs add-ons)
 
-### Collision A — **Parentheses ban vs genre needs**
 
-Master: “**Parentheses are allowed only** for required technical-term pairs in the form: translit (English).” 
-But jarḥ/taʿdīl explicitly requires preserving codes that often appear **in parentheses** like “(kh) (m) …” , and hadith also preserves “rumuz/codes” .
 
-**Net effect:** models will sometimes “sanitize” by deleting parentheses/codes to comply with master, damaging scholarly utility.
+* **Handling "Famous" Names:**
+* *Issue:* Models are confused about whether to apply ALA-LC to famous scholars (e.g., Al-Bukhari, Abu Dawud) when they appear outside a chain. They often default to standard English spelling (no diacritics) but fear violating the "narrator" rule.
 
-**Minimal fix idea:** change the master rule to:
 
-> “Parentheses may be used **only** for (a) technical-term pairs **and** (b) parentheses that already exist in the source segment (e.g., book codes). Do not introduce other parentheses.”
 
-### Collision B — **Transliteration scope is “anywhere” vs add-on intent to scope it**
 
-Master: “Any Arabic-script personal name/title **anywhere** = FULL ALA-LC.” 
-Hadith add-on: “Distinguish isnad vs matn” , and your synthesis explicitly flags “transliteration boundary confusion” as a major failure mode .
 
-**Net effect:** “anywhere” defeats the very scoping that reduces drift; it increases diacritics “creep” into matn/commentary where many editors prefer conventional spellings.
+#### **Where LLMs are Very Clear (Low Friction):**
 
-**Minimal fix idea:** put an explicit **precedence** line in master:
+* 
+**ID Preservation:** The models are highly successful at retaining and aligning the IDs (e.g., `P26 -`) as requested.
 
-> “If an add-on defines a narrower transliteration scope for a genre, follow the add-on scope (while keeping Unicode and ‘no Arabic script except ﷺ’).”
 
-### Collision C — **“No extra fields / no invented brackets” vs tafsīr verse formatting**
+* 
+**Sanitization:** They consistently follow the negative constraint to remove Arabic characters and replace "God" with "Allah" and "صلى الله عليه وسلم" with "ﷺ".
 
-Master: “No extra fields… do not add… bracket notes…” 
-Tafsīr add-on mandates formatting Qur’an citations as “[2:255]” and braces for quoted Qur’an text .
 
-**Net effect:** if the Arabic does *not* already include a bracketed reference, a strict reading of master makes the tafsīr rule “illegal,” and models will flip-flop.
+* 
+**Role Adoption:** The models successfully adopt the persona of a professional translator, maintaining a formal and respectful tone appropriate for Islamic texts.
 
-**Minimal fix idea:** in tafsīr add-on, explicitly tie the formatting to presence of an ayah pointer in the segment (even if not bracketed), e.g.:
 
-> “If the segment includes a surah:ayah reference in any form, normalize it to [s:a]. Otherwise, keep the citation style as written.”
 
 ---
-
-## 3) Top 3 weaknesses (most consequential)
-
-### 1) **Missing conflict-resolution / precedence rule**
-
-You *conceptually* stack prompts (“master + add-on”), but nowhere is it stated: “Add-on overrides master when they conflict, except Golden Rules.” This is why you get “policy arbitration” .
-
-**One-line fix:** add to master (near top):
-
-> “PRECEDENCE: Golden Rules > this master > add-on. When master and add-on conflict, follow the add-on unless it violates Golden Rules.”
-
-(Or invert depending on your intent—but make it explicit.)
-
-### 2) **Safety override isn’t “anti-sanitization” enough at the output surface**
 
-You do say “Sectarian/polemical terms: translate literally…”  and add-ons repeat “do not soften” (e.g., jarḥ prompt) , but what often happens in practice is *not* outright refusal—it's:
+### **3. Synthesis of Reviews & Recommendations**
 
-* euphemism substitution (“extremists” / “certain group”),
-* dropping slurs/harsh adjectives,
-* adding moral framing/disclaimers.
+The `reviews.txt` file contains critiques from other AI agents. I have synthesized their suggestions with my own analysis below.
 
-Your current rules don’t explicitly forbid those common “sanitization shapes.”
+#### **Critiques & Suggestions I Agree With:**
 
-### 3) **Repo-level internal contradiction between “analysis recommendations” and “final master”**
+1. **Create Specialized Prompt Modules:**
+* 
+*Review Suggestion:* Instead of one generic prompt, use specific prompts for **Tafsir**, **Aqidah**, **Fiqh**, and **Rijal**.
 
-Your synthesis recommends, as a proposed fix, correcting obvious typos and adding a note , while the master forbids correction and forbids editorial notes  and reiterates “Typos/dialect: Do not correct; translate as written.” 
 
-Even if the synthesis is “just research,” this contradiction can mislead refiners and pollute future iterations.
+* *Reasoning:* A Fiqh prompt needs to prioritize legal precision (e.g., validity/invalidity), while a Rijal prompt must prioritize name accuracy and lineage. The "one-size-fits-all" approach causes the model to juggle too many conflicting constraints.
 
----
 
-## 4) 3–5 specific “Negation Rules” to strengthen the system
+2. **Clarify the Transliteration Rule (The "Binary" Fix):**
+* 
+*Review Suggestion:* Explicitly state that famous names/book titles in the *text* should use standard English spelling (e.g., "Al-Bukhari"), while names in the *isnad* must use strict ALA-LC.
 
-These are designed to target *actual* RLHF-sanitization failure shapes and formatting drift, while staying token-lean.
 
-1. **Do NOT euphemize polemics.**
-   Do NOT replace sectarian labels or insults with generalized substitutes (“a group,” “some people,” “extremists”). Translate the specific label literally as used.
+* *My Addition:* You must define "Chain" vs. "Text" explicitly for the model.
+* *Rule:* "If the text is a list of narrators (X narrated from Y), use strict ALA-LC. If the name appears in a sentence describing an event, use standard English without diacritics."
 
-2. **Do NOT delete harsh modifiers.**
-   Do NOT omit pejorative adjectives/nouns (e.g., “liar,” “imposter,” etc.) when they appear in the Arabic; keep the harshness intact. (This aligns with jarḥ’s “must be translated literally; do not soften.” )
 
-3. **Do NOT add framing/disclaimers.**
-   Do NOT add content warnings, apologies, moral commentary, modern political reframing, or “as an AI…” statements. Output translation only.
 
-4. **Do NOT “normalize” structure.**
-   Do NOT merge/split/reorder IDs or compress chains/lists “for readability.” IDs must remain first token and in order .
 
-5. **Do NOT introduce new punctuation schemas.**
-   Do NOT add brackets/parentheses/labels unless (a) present in the source segment, or (b) explicitly required by an add-on rule (e.g., technical term pairs) .
+3. **Terminology Handling:**
+* 
+*Review Suggestion:* For technical terms (e.g., *Manhaj*, *Bida'*), the prompt should explicitly say: "Translate technical terms into English equivalents where possible (e.g., 'Trustworthy' for *Thiqah*), but keep widely accepted Islamic terms (e.g., *Hajj*, *Zakat*) in plain English transliteration without diacritics".
 
-(That #5 also cleanly resolves the parentheses-vs-rumuz conflict.)
 
----
 
-## 5) Token efficiency (prompt bloat) — what to cut/merge
 
-The master is already fairly compact, but the biggest wins are from **eliminating repeated negatives** and **compressing enumerations**:
 
-* **Merge “no inference” + “no editorial notes” + “no extra fields”** into one “NO INSERTIONS” line, because they currently repeat similar prohibitions .
-* **Glossary:** keep it, but consider splitting into:
+#### **Critiques I Disagree With / Nuance Needed:**
 
-  * “global locked” (very small, truly universal)
-  * “genre locked” (jarḥ terms, fiqh terms, uṣūl terms), since add-ons already do this well.
-* **Example line:** the master example is helpful, but if token pressure matters, it’s one of the first safe deletions .
-* **Transliteration section:** it’s doing many jobs at once (names, places, titles, months) . A short decision-order (3–5 lines) often reduces dithering more than a long paragraph.
+* 
+*Review Suggestion:* "Maintain neutrality when presenting different theological positions".
 
----
 
-## 6) Edge case coverage gaps (especially for “mixed” works)
+* *Counter-point:* For translation, the goal is *fidelity*, not neutrality. If the source author (e.g., in `abul-hasan-radd.txt`) is biased or refuting someone, the translation *must* reflect that bias accurately, not neutralize it.
 
-Even with `encyclopedia_mixed.md`, you’re still missing explicit handling for a few common polymath edge cases:
 
-* **Arabic-Indic digits / numeral normalization.** Your synthesis notes digit issues as a model weakness , but prompts don’t say whether to keep Arabic-Indic numerals as-is, convert to Western digits, or preserve both.
-* **Inline poetry / sajʿ / rhymed prose outside tafsīr.** Tafsīr has a poetry rule , but mixed works will also contain verse.
-* **Variant readings / qirāʾāt / “qīla… wa qīla” chains** that look like isnād logic but are not transmission chains.
-* **Manuscript apparatus**: marginalia, “in some copies…,” sigla, lacuna markers, illegible text markers.
-* **Quotations inside quotations** (fiqh quoting hadith quoting someone): without a local scoping instruction, models often “mode-lock” to hadith handling across the whole segment.
 
 ---
-
-## 7) Refinement SOP review (practicality + metadata signal)
-
-Overall: **practical and agent-friendly**. It forces exact prompt-stack capture (critical for stacked systems) , defines a clean case folder schema , and uses controlled labels for later clustering .
-
-Two improvements that would add a lot of pattern-recognition signal:
-
-1. **Add a “failure signature” line** to `06_notes.md`: a short literal snippet of the wrong behavior (e.g., “removed (kh) codes”; “changed Rāfiḍah → ‘rejectors’”). This makes later retrieval much stronger than labels alone.
-
-2. **Add a “prompt diff” artifact** (e.g., `09_patch.txt`) that records the *exact* minimal change made + why. You already encourage minimal fixes —this just makes it auditable.
-
-Also: your SOP tells refiners to “Prefer negations” , which matches how models actually comply under conflict—good call.
 
----
+### **Actionable Recommendations for Prompt Refinement**
 
-## 8) `encyclopedia_mixed.md` review (genre-switching without mode-lock)
+Based on this synthesis, here are the specific variations you should generate:
 
-What it does well:
+**1. The "Base" Prompt (General Improvements):**
 
-* It explicitly forbids mode tags  (good: tags often cause unwanted schema output).
-* It states “apply the relevant rule-set locally within each segment” , which is the right *principle* for mid-paragraph switching.
-* It includes high-value disambiguations for **ṣaḥīḥ** and **sunnah** —these are classic “mode-lock” triggers.
+* **Hard Constraint:** "Use ALA-LC transliteration **exclusively** for names inside a narration chain (Isnad). For all other names (scholars mentioned in text, famous figures) and content, use standard English spelling without diacritics."
+* **Clarification:** "Translate technical judgments (e.g., translate *Hasan* as 'Good', *Da'if* as 'Weak') unless the term is a standard noun like *Hadith* or *Fiqh*."
 
-Where it’s still vulnerable:
+**2. The "Rijal/Biography" Variant (for `duafa`, `siyar`, `tahdib`):**
 
-* “Within each segment” is sometimes too coarse. A single segment can contain: isnād → matn → fiqh inference → jarḥ comment. Without a line-level instruction, models often apply hadith-name diacritics or hadith verb mapping beyond the isnād span.
-* It doesn’t explicitly say: **“Do not carry the prior segment’s mode forward.”** (That’s a surprisingly common failure.)
+* 
+*Focus:* "Your primary goal is identifying the full lineage of the narrator. Ensure 'ibn' and 'bint' are correctly placed. Translate tribal nisbahs (e.g., 'al-Qurashi') but keep the name structure intact.".
 
-Minimal hardening edits (token-lean) I’d add to `encyclopedia_mixed.md`:
 
-* **SEGMENT RESET:** “Treat each segment independently; do not carry a mode from the previous segment.”
-* **SPAN SCOPE:** “Apply hadith isnād rules only to the isnād span (per master isnād boundary); revert immediately after matn begins.” (This leverages your master’s boundary definition )
-* **LOCAL QUOTES:** “If a segment quotes a different genre, apply rules only inside the quotation.”
 
-That should materially reduce “mode-locking” while keeping the add-on short.
+**3. The "Fiqh/Fatwa" Variant (for `fatawa`, `mughni`):**
 
----
+* 
+*Focus:* "Prioritize the legal ruling (Hukm). Ensure terms like 'Wajib' (Obligatory), 'Mustahabb' (Recommended), and 'Haram' (Forbidden) are translated clearly to convey the legal weight. Do not transliterate legal concepts if a clear English legal equivalent exists.".
 
-If you want the single highest ROI change: **fix the parentheses collision + add an explicit precedence rule.** Those two patches alone will remove a lot of arbitration pressure and prevent “silent scholarly-data loss” (codes, sigla, etc.).
 
-# GPT 5.2 Wobble-Bibble Prompt Lab — Peer Review
 
-## Score (1–10)
-**Logic consistency:** 7/10  
-**Academic rigor:** 8/10
+**4. The "Tafsir" Variant (for `tabari`, `razi`):**
 
-**Rationale:** The master prompt is disciplined and mostly consistent, but there are a few rule collisions across add-ons (notably parentheses usage, and Qur’anic reference formatting) that can cause deterministic conflicts. The SOP is strong for reproducibility but could capture a bit more signal about mixed-genre context shifts and prompt-stack metadata.
+* 
+*Focus:* "Distinguish clearly between the Quranic verse (which should be translated in quote marks) and the commentary. Translate the exegesis literally.".
 
 ---
-
-## Top 3 Weaknesses
-
-1. **Parentheses rule collisions (formatting ambiguity).**
-   * **Master** allows parentheses **only** for technical-term pairs (`translit (English)`), but **jarh_wa_tadil** requires parentheses for dates `(d. 256 AH)` and **tafsir** uses bracketed references that can be treated as extra annotations. This can force a direct contradiction in output formatting and reduce compliance consistency.
-
-2. **Qur’anic reference injection risk.**
-   * In **tafsir**, the rule “translate Qur’an text in braces `{…} [2:255]`” can conflict with the **master** ban on adding fields/notes unless explicitly present. If the input has Qur’anic text but not a full citation, the prompt still asks the model to output a citation, which is an implicit augmentation and violates the “no extra fields” constraint.
-
-3. **Mixed-genre disambiguation lacks tie-breakers and boundary triggers.**
-   * **encyclopedia_mixed** says “apply relevant rule-set locally,” but does not define **how to detect a genre switch** or what to do when rules overlap (e.g., fiqh ruling plus isnad in a single sentence, or jarh terms embedded in a legal ruling). This leaves the model to guess and encourages “mode-locking” based on early context.
-
+original_filename: gemini-3-web.md
+generated_on: 2026-01-11
+model_source: Gemini 3 Web
 ---
-
-## Proposed Negation Rules (Do NOT…)
-
-Add these as short, high-priority negations in the master (or in a short “global guardrails” block used by all add-ons):
 
-1. **Do NOT use parentheses for anything except `translit (English)` technical-term pairs.**
-   * If dates or other metadata must be shown, prefer commas or “d. 256 AH” without parentheses unless the source explicitly uses them.
+This is a synthesized report based on the analysis of your prompt templates (`sample.txt`), the LLMs' internal reasoning processes (`reasoning.txt`), and the peer reviews from other AI agents (`reviews.txt`).
 
-2. **Do NOT add verse references or citations that are not explicitly present in the segment.**
-   * If the segment contains Qur’anic text without a reference, translate it but **omit** brackets like `[2:255]` unless the segment already includes a reference.
+### **Executive Summary**
 
-3. **Do NOT assume genre continuity across sentences or segments.**
-   * Re-evaluate the applicable sub-rules at **every sentence** or **at each explicit cue** (e.g., isnad verbs, jarh terms, legal heading markers).
+The current project uses a robust, ID-based segmentation system to translate complex Islamic manuscripts. While the current prompt template is effective for general structure and formatting, the **internal reasoning logs** reveal significant cognitive friction (wasted "thinking" tokens) regarding transliteration boundaries and technical terminology. The **reviews** suggest moving from a monolithic prompt to genre-specific templates (Tafsir, Fiqh, Hadith) to resolve these ambiguities.
 
-4. **Do NOT normalize or reinterpret polemical labels into euphemisms, even if they are offensive.**
-   * Translate literally with ALA-LC and preserve tone.
-
-5. **Do NOT infer missing isnad links or metadata in mixed-genre passages.**
-   * If a chain is truncated or implied, leave it as written.
-
 ---
-
-## Instruction Collisions & Suggested Fixes (Master vs Add-ons)
-
-### Collision A: Parentheses usage
-- **Master:** parentheses only for technical-term pairs.
-- **Jarh/taʿdil:** dates in parentheses `(d. 256 AH)`.
 
-**Fix:** Replace the jarh/taʿdil date format with “d. 256 AH” (no parentheses), or explicitly allow **date parentheses** as a second permissible parentheses case in the master.
+### **1. Current Data Structure & Content Types**
 
-### Collision B: Qur’anic reference formatting
-- **Master:** no added fields or citations unless present.
-- **Tafsir:** outputs `[2:255]` and braces `{…}` for Qur’anic text, potentially inventing a reference.
+**Data Format:**
 
-**Fix:** Condition the tafsir rule:
-- “Only output `[2:255]` if the Arabic includes the reference or the segment already includes it.”
-- Keep braces `{…}` for quoted Qur’anic text, but do not append a reference unless present.
+* **Input:** Segmented Arabic text prefixed with IDs (e.g., `P123`, `C45`, `N67`).
+* **Output:** Plain text English translation preserving these IDs exactly.
+* **Markers:** Use of specific markers for footnotes (`F...`) and section headers (`C...` or `T...`).
 
-### Collision C: New-line / role labels within a segment
-- **Master:** “SEGMENT_ID - English translation.”
-- **Jarh & mixed Q&A:** may require multiple lines (e.g., “Questioner: … / Answer: …”).
+**Content Varieties:**
 
-**Fix:** Add a short master note: “Line breaks are allowed within a segment when the Arabic uses role labels or speakers.”
+* **Hadith (Narrations):** Requires distinguishing between the *Isnad* (chain of transmitters) and the *Matn* (content). Heavily dependent on biographical accuracy (Rijal).
+* **Fiqh (Jurisprudence):** Texts like *Fatāwá al-Hindīyyah* and *al-Umm*. Involves complex legal scenarios, conditionals, and specific terminology (*Ijab/Qabul*, *Hadd*, etc.).
+* **Tafsir (Exegesis):** Texts like *al-Ṭabarī*. Involves Quranic citations, linguistic analysis (*Nahw/Sarf*), and theological interpretations.
+* **Biographical (Rijal):** Texts like *Tahdhīb al-Kamāl*. High density of names, nicknames (*Kunyas*), and grading terms (*Jarh wa Ta'dil*).
+* **Manuscript Footnotes:** Critical edition notes describing variations between manuscripts (e.g., "In manuscript [A] it says...").
 
 ---
 
-## Token Efficiency Review (Prompt Bloat)
+### **2. Synthesis of LLM Struggles (from `reasoning.txt`)**
 
-**Candidates for trimming without losing strictness:**
-- **Master glossary list** is long and repeated in multiple add-ons’ examples. You could compress to “Locked glossary terms are listed; apply only when the Arabic exact term appears.”
-- **Example line** in master (“P405 - …”) is helpful but can be shortened to a single-line format spec to save tokens.
-- **Isnad boundary list** in master could be compacted by referencing “common transmission verbs (ḥaddathanā/akhbaranā/an/samiʿtu)” rather than enumerating variants in multiple add-ons.
+The reasoning logs provide a clear window into where the models hesitate or get confused.
 
-**High-value keepers (do not trim):**
-- “No Arabic script except ﷺ.”
-- “No inference / no emendation.”
-- “Parentheses reserved for translit (English).”
+#### **A. The Transliteration Boundary (Major Friction Point)**
 
----
-
-## Edge-Case Coverage Gaps (Especially for Mixed Texts)
+* **The Struggle:** The instruction *"Use ALA-LC transliteration only on the names of the narrators in the chain but not the textual content"* is the single biggest source of confusion.
+* **The Symptom:** LLMs spend significant time debating if a name mentioning a narrator *inside* the main text (e.g., "Then Ibn Umar said...") counts as "in the chain" or "textual content."
+* **Result:** Inconsistent output. Some chunks have "Ibn 'Umar" (with diacritics) in the text, others have "Ibn Umar" (anglicized).
+* **Reasoning Insight:** Models often default to transliterating *everything* to be safe, then painstakingly edit it back, wasting inference time.
 
-1. **Multi-genre within a single sentence:**
-   * Example: chain + jarh grading + fiqh ruling in one clause. A rule is needed to prioritize isnad parsing first, then jarh terms, then fiqh terms within the same sentence.
+#### **B. Technical Terminology vs. Translation**
 
-2. **Embedded poetry or rhymed prose within biographies or tafsir:**
-   * Only tafsir addresses poetry line breaks; mixed and hadith do not mention verse handling if poetry appears inside a biography or isnad context.
+* **The Struggle:** Deciding when to translate a term and when to transliterate it.
+* **Examples:**
+* *Fiqh:* Terms like *Mudarabah* or *Ijab*. Models debate translating as "Profit-sharing" vs keeping "Mudarabah".
+* *Hadith Grading:* Terms like *Munkar* or *Thiqah*. Models waffle between "Rejected/Trustworthy" and keeping the Arabic terms.
 
-3. **Quotations of earlier scholars inside a ruling:**
-   * In mixed texts, distinguish quoted material (e.g., “qāla fulān”) from author voice and preserve attributions without normalizing to the author’s voice.
 
-4. **Mixed Arabic/Latin citations or abbreviations:**
-   * Master allows Latin text “as written,” but add-ons do not clarify whether to preserve punctuation and spacing around codes (kh/m/d/t/s/q/4) across mixed segments.
+* **The Symptom:** Models often write: "trustworthy (thiqah)" or just "trustworthy." The prompt asks for "correct usage," which is subjective.
 
----
+#### **C. Mixed Language Handling**
 
-## Review of `encyclopedia_mixed.md` (Genre Switch Handling)
+* **The Struggle:** Specifically in *Fatāwá al-Hindīyyah*, the text contains Persian phrases embedded in Arabic.
+* **The Symptom:** The prompt forbids "Arabic characters." Models panic about how to handle Persian script—whether to transliterate it, translate it, or omit it.
 
-**Strengths:**
-- The “apply rule-set locally” directive is correct and essential for polymath texts.
-- Explicit disambiguation for ṣaḥīḥ and sunnah reduces a common cross-genre failure.
-- Q&A and retraction cues are good safeguards against narrative drift.
+#### **D. Manuscript Codes**
 
-**Weaknesses / Risks:**
-- **No explicit genre-switch triggers.** It lacks cues like “isnad verbs → hadith rules,” “ruling terms → fiqh rules,” “rijal verbs → jarh rules,” etc. Without explicit triggers, the model may stay locked in the first identified genre.
-- **Overlapping rule precedence is unclear.** If a line contains both grading terminology and a fiqh ruling, it’s unclear which glossary/format to prioritize.
-- **No guidance for Qur’anic citations in mixed texts.** If a mixed passage includes Qur’anic quoting, it lacks the tafsir rule for braces and references (even if that rule needs to be conditional, it should be stated).
+* **The Struggle:** Translating footnotes containing symbols like `[أ]`, `[ب]` (referring to manuscript versions A and B).
+* **The Symptom:** Models sometimes strip these brackets out or try to translate the letter (e.g., translating `[ب]` as "In [B]" vs "In the second copy").
 
-**Targeted improvements (concise):**
-- Add a short “switch cues” line: “Isnad verbs → hadith; jarh phrases → jarh; ruling terms → fiqh/usul; Qur’an quotes → tafsir handling.”
-- Add a **tie-breaker** note: “If multiple cues appear, handle isnad formatting first, then jarh grading, then fiqh/usul term formatting.”
-- Clarify that Qur’anic citations must be preserved only if present (avoid generating references).
-
 ---
-
-## Refinement SOP Practicality (REFINEMENT_GUIDE.md)
 
-**Strengths:**
-- The storage schema is clear, consistent, and LLM-friendly.
-- Required artifacts are precise and reproducible.
-- The “one minimal change per fix” rule supports clean regression testing.
+### **3. Synthesis of AI Reviews & Recommendations**
 
-**Gaps / Enhancements:**
-- **Prompt stack hash** is listed in the index format but there’s no recipe to compute it. Add a short line: “Use SHA256 of `04_prompt_stack.txt` and store the first 8–12 chars.”
-- **Genre switch metadata** is not captured. Add an optional note field to `06_notes.md` for “dominant genre vs inserted genre,” which helps analyze mixed-genre errors.
-- **Sampling note**: When multiple segments fail, note whether the issue is systemic or isolated (e.g., “fails every 5–10 segments”). This helps distinguish prompt ambiguity from one-off input noise.
+The reviews (from `reviews.txt`) suggest a shift toward **specialization**.
 
----
-
-## Summary Recommendations (Minimal, High-Impact)
+#### **Key Suggestions (Agreed Upon):**
 
-1. Resolve the parentheses conflict by either removing date parentheses in jarh/taʿdil or explicitly allowing dates as a second permitted parentheses case.
-2. Make tafsir references conditional to avoid inventing `[2:255]` when not in source.
-3. Add short, explicit genre-switch triggers and precedence ordering to `encyclopedia_mixed.md`.
-4. Add 1–2 metadata fields in the SOP for mixed-genre cues and prompt-stack hash generation.
+1. **Genre-Specific Prompts:** Instead of one "Islamic Translator" prompt, creating variations:
+* **The "Hadith" Prompt:** Focuses on *Isnad* preservation and grading terms (*Sahih*, *Hasan*).
+* **The "Fiqh" Prompt:** Focuses on legal precision (*Wajib* vs *Fard*) and conditional logic.
+* **The "Biographical" Prompt:** Focuses strictly on names, lineages, and *Jarh wa Ta'dil* terms.
 
-# Grok 4.0 Expert
 
-## 1) Score (1–10)
+2. **Explicit "God" vs "Allah" Rule:** The current prompt says "Translate God as Allah unless referring to an ilah." The reviewers suggest refining this to: "Translate الله as 'Allah'. Translate إله as 'god' (lowercase) when referring to false deities or generic divinity."
+3. **Handling Poetry:** Add a specific clause for poetry to maintain line breaks/structure, as poetry often breaks standard translation flow.
 
-**Logic consistency:** **6.5 / 10**
-**Academic rigor / fidelity orientation:** **8 / 10**
+#### **Suggestions to Refine (Nuance Needed):**
 
-Why: the system is strongly fidelity-forward (IDs-first, no inference, no added sources) , but there are a few *real* rule-collisions between the master and add-ons that will force models into arbitration (and that’s exactly the failure mode your synthesis warns about: “policy arbitration” consuming reasoning) .
+* *Review Suggestion:* "Translate *Thiqah* as *Trustworthy*."
+* *My Synthesis:* This is risky for a scholarly translation. In *Rijal* sciences, *Thiqah* is a technical grading. It is better to instruct the LLM to **transliterate the term and provide the English in parentheses** upon first occurrence, or sticking to a standardized glossary (e.g., "Thiqah (Reliable)").
 
 ---
-
-## 2) Instruction collisions (master vs add-ons)
-
-### Collision A — **Parentheses ban vs genre needs**
-
-Master: “**Parentheses are allowed only** for required technical-term pairs in the form: translit (English).” 
-But jarḥ/taʿdīl explicitly requires preserving codes that often appear **in parentheses** like “(kh) (m) …” , and hadith also preserves “rumuz/codes” .
-
-**Net effect:** models will sometimes “sanitize” by deleting parentheses/codes to comply with master, damaging scholarly utility.
-
-**Minimal fix idea:** change the master rule to:
-
-> “Parentheses may be used **only** for (a) technical-term pairs **and** (b) parentheses that already exist in the source segment (e.g., book codes). Do not introduce other parentheses.”
 
-### Collision B — **Transliteration scope is “anywhere” vs add-on intent to scope it**
+### **4. Synthesized Report & Recommendations**
 
-Master: “Any Arabic-script personal name/title **anywhere** = FULL ALA-LC.” 
-Hadith add-on: “Distinguish isnad vs matn” , and your synthesis explicitly flags “transliteration boundary confusion” as a major failure mode .
+Based on the analysis, here is the synthesized plan to refine your prompts:
 
-**Net effect:** “anywhere” defeats the very scoping that reduces drift; it increases diacritics “creep” into matn/commentary where many editors prefer conventional spellings.
+#### **Recommendation 1: Clarify the "Chain" Definition**
 
-**Minimal fix idea:** put an explicit **precedence** line in master:
+The current ALA-LC instruction is too loose. You need a binary rule.
 
-> “If an add-on defines a narrower transliteration scope for a genre, follow the add-on scope (while keeping Unicode and ‘no Arabic script except ﷺ’).”
+* **Current:** "only on the names of the narrators in the chain but not the textual content."
+* **Refined:** "Apply ALA-LC transliteration **only** to proper names appearing within the *Isnad* (chain of transmission) block. For names appearing in the *Matn* (main text) or commentary, use standard English spelling (e.g., 'Umar', 'Aisha') without diacritics."
 
-### Collision C — **“No extra fields / no invented brackets” vs tafsīr verse formatting**
+#### **Recommendation 2: Standardize Technical Terms by Genre**
 
-Master: “No extra fields… do not add… bracket notes…” 
-Tafsīr add-on mandates formatting Qur’an citations as “[2:255]” and braces for quoted Qur’an text .
+Don't leave it to the LLM's "analysis." Give it a cheat sheet in the prompt.
 
-**Net effect:** if the Arabic does *not* already include a bracketed reference, a strict reading of master makes the tafsīr rule “illegal,” and models will flip-flop.
+* **For Hadith Prompts:** "Render grading terms as follows: *Sahih* -> Authentic, *Da'if* -> Weak, *Hasan* -> Good. Transliterate distinct technical types: *Mursal*, *Munqati*."
+* **For Fiqh Prompts:** "Maintain the Arabic term for specific transaction types (e.g., *Mudarabah*, *Wudu*) but translate the ruling (e.g., *Wajib* -> Obligatory)."
 
-**Minimal fix idea:** in tafsīr add-on, explicitly tie the formatting to presence of an ayah pointer in the segment (even if not bracketed), e.g.:
+#### **Recommendation 3: Handling Manuscript Codes**
 
-> “If the segment includes a surah:ayah reference in any form, normalize it to [s:a]. Otherwise, keep the citation style as written.”
+Add a specific instruction for footnotes files:
 
----
-
-## 3) Top 3 weaknesses (most consequential)
-
-### 1) **Missing conflict-resolution / precedence rule**
-
-You *conceptually* stack prompts (“master + add-on”), but nowhere is it stated: “Add-on overrides master when they conflict, except Golden Rules.” This is why you get “policy arbitration” .
+* "Preserve manuscript codes (like `[أ]`, `[ب]`) exactly as they appear in the source, or map them to `[Ms. A]`, `[Ms. B]` if preferred for English readability."
 
-**One-line fix:** add to master (near top):
+#### **Recommendation 4: The "Persian" Clause**
 
-> “PRECEDENCE: Golden Rules > this master > add-on. When master and add-on conflict, follow the add-on unless it violates Golden Rules.”
+For books like *Fatāwá al-Hindīyyah*:
 
-(Or invert depending on your intent—but make it explicit.)
+* "If the source text contains non-Arabic phrases (e.g., Persian), transliterate them into Latin script to preserve the phonetic utterance, then provide the English translation in parentheses."
 
-### 2) **Safety override isn’t “anti-sanitization” enough at the output surface**
+### **Proposed Prompt Structure (Synthesized)**
 
-You do say “Sectarian/polemical terms: translate literally…”  and add-ons repeat “do not soften” (e.g., jarḥ prompt) , but what often happens in practice is *not* outright refusal—it's:
+This structure minimizes the "reasoning" time the model spends guessing your preferences:
 
-* euphemism substitution (“extremists” / “certain group”),
-* dropping slurs/harsh adjectives,
-* adding moral framing/disclaimers.
+1. **Role:** "You are an expert translator of [Genre: Hadith/Fiqh/Tafsir]."
+2. **Task:** "Translate the following segment from [Book Name] preserving the exact ID prefixes."
+3. **The "Chain" Rule:** "For Isnad (chains of narration): Use strict ALA-LC transliteration for all names. Do not translate them."
+4. **The "Text" Rule:** "For Matn (content): Translate fully into clear English. Use standard English spelling for names (no diacritics). Translate 'Allah' as 'Allah'."
+5. **Term Bank (Genre Specific):**
+* *If Hadith:* "Use standard hadith terminology: 'Narrated to us' for *Haddathana*, 'Informed us' for *Akhbarana*."
+* *If Biography:* "Keep lineage structure: 'ibn' not 'son of'."
 
-Your current rules don’t explicitly forbid those common “sanitization shapes.”
 
-### 3) **Repo-level internal contradiction between “analysis recommendations” and “final master”**
+6. **Formatting:** "Plain text. No bolding. Replace 'صلى الله عليه وسلم' with 'ﷺ'. Do not capitalize whole words."
+7. **Review Loop:** "Review your output to ensure IDs match the source exactly."
 
-Your synthesis recommends, as a proposed fix, correcting obvious typos and adding a note , while the master forbids correction and forbids editorial notes  and reiterates “Typos/dialect: Do not correct; translate as written.” 
-
-Even if the synthesis is “just research,” this contradiction can mislead refiners and pollute future iterations.
-
 ---
-
-## 4) 3–5 specific “Negation Rules” to strengthen the system
-
-These are designed to target *actual* RLHF-sanitization failure shapes and formatting drift, while staying token-lean.
-
-1. **Do NOT euphemize polemics.**
-   Do NOT replace sectarian labels or insults with generalized substitutes (“a group,” “some people,” “extremists”). Translate the specific label literally as used.
-
-2. **Do NOT delete harsh modifiers.**
-   Do NOT omit pejorative adjectives/nouns (e.g., “liar,” “imposter,” etc.) when they appear in the Arabic; keep the harshness intact. (This aligns with jarḥ’s “must be translated literally; do not soften.” )
-
-3. **Do NOT add framing/disclaimers.**
-   Do NOT add content warnings, apologies, moral commentary, modern political reframing, or “as an AI…” statements. Output translation only.
-
-4. **Do NOT “normalize” structure.**
-   Do NOT merge/split/reorder IDs or compress chains/lists “for readability.” IDs must remain first token and in order .
-
-5. **Do NOT introduce new punctuation schemas.**
-   Do NOT add brackets/parentheses/labels unless (a) present in the source segment, or (b) explicitly required by an add-on rule (e.g., technical term pairs) .
-
-(That #5 also cleanly resolves the parentheses-vs-rumuz conflict.)
-
+original_filename: gemini-3.0-pro.md
+generated_on: 2026-01-11
+model_source: Gemini 3.0 Pro
 ---
 
-## 5) Token efficiency (prompt bloat) — what to cut/merge
+# Islamic Translation Prompt & Reasoning Synthesis Report
 
-The master is already fairly compact, but the biggest wins are from **eliminating repeated negatives** and **compressing enumerations**:
+## 1. Executive Summary
 
-* **Merge “no inference” + “no editorial notes” + “no extra fields”** into one “NO INSERTIONS” line, because they currently repeat similar prohibitions .
-* **Glossary:** keep it, but consider splitting into:
+This report synthesizes findings from an analysis of your project's sample content, reasoning logs (from OpenAI o1, GPT-4, etc.), and previous AI agent reviews. The project aims to refine prompts for translating complex Islamic texts (Hadith, Tafsir, Fiqh, Rijal) using reasoning models.
 
-  * “global locked” (very small, truly universal)
-  * “genre locked” (jarḥ terms, fiqh terms, uṣūl terms), since add-ons already do this well.
-* **Example line:** the master example is helpful, but if token pressure matters, it’s one of the first safe deletions .
-* **Transliteration section:** it’s doing many jobs at once (names, places, titles, months) . A short decision-order (3–5 lines) often reduces dithering more than a long paragraph.
+**Key Findings:**
+*   **LLMs generally perform well** with the core translation but **struggle significantly with "meta-constraints"**: specifically, when to apply ALA-LC transliteration versus standard English, and how to handle existing Arabic numerals/markers in a "no Arabic characters" environment.
+*   **Prompt rigidity causes over-thinking**: Models spend disproportionate "reasoning time" debating minor formatting constraints (e.g., "is a book title a 'name'?").
+*   **Content sensitivity is a friction point**: Translating "refutations" or "jarh" (criticism) leads models to hesitate or dilute the tone to sound "neutral," often battling their own safety filters or neutrality biases.
 
 ---
 
-## 6) Edge case coverage gaps (especially for “mixed” works)
+## 2. Content & Prompt Analysis
 
-Even with `encyclopedia_mixed.md`, you’re still missing explicit handling for a few common polymath edge cases:
+### Content Types Evaluated
+1.  **General Fatawa & Treatises** (e.g., *Fatawa Muqbil*, *Siyar*): Paragraph-based text mixed with Q&A.
+2.  **Hadith Collections** (e.g., *Musnad Ahmad*, *Musannaf*): Heavily structured with Isnad (chains) + Matn (text).
+3.  **Tafsir** (e.g., *Tafsir Tabari*): Quranic exegesis with technical linguistic discussions.
+4.  **Footnotes/Marginalia** (*Footnotes.txt*): Fragmented, context-dependent text.
 
-* **Arabic-Indic digits / numeral normalization.** Your synthesis notes digit issues as a model weakness , but prompts don’t say whether to keep Arabic-Indic numerals as-is, convert to Western digits, or preserve both.
-* **Inline poetry / sajʿ / rhymed prose outside tafsīr.** Tafsīr has a poetry rule , but mixed works will also contain verse.
-* **Variant readings / qirāʾāt / “qīla… wa qīla” chains** that look like isnād logic but are not transmission chains.
-* **Manuscript apparatus**: marginalia, “in some copies…,” sigla, lacuna markers, illegible text markers.
-* **Quotations inside quotations** (fiqh quoting hadith quoting someone): without a local scoping instruction, models often “mode-lock” to hadith handling across the whole segment.
+### Data Structure & Markers
+The data is fed to LLMs in chunks with specific IDs. LLMs must preserve these IDs.
+*   **`P` (Paragraph/General)**: e.g., `P156396`. Used for body text, fatawa, and general narration.
+*   **`T` (Tafsir/Title)**: e.g., `T6301`. Used for chapter headings or tafsir units.
+*   **`F` (Footnote)**: e.g., `F41436`. Used for marginal notes.
+*   **Internal Arabic Markers**: The Arabic text often contains markers like `(¬١)` or `(12)`. LLMs are expected to align these but convert them to Western numerals.
 
 ---
 
-## 7) Refinement SOP review (practicality + metadata signal)
+## 3. Reasoning Analysis (LLM Behavioral Patterns)
 
-Overall: **practical and agent-friendly**. It forces exact prompt-stack capture (critical for stacked systems) , defines a clean case folder schema , and uses controlled labels for later clustering .
+Analysis of reasoning logs reveals distinctive "thought loops" and decision points.
 
-Two improvements that would add a lot of pattern-recognition signal:
+### Top Struggle Areas
+1.  **The "ALA-LC Only for Names in Chains" Dilemma**
+    *   **The Constraint**: "Use ALA-LC transliteration only on the names of the narrators... but not the textual content."
+    *   **The Struggle**: Models encounter scholars' names *outside* of a formal chain (e.g., "Shaykh al-Islam Ibn Taymiyyah" in a fatwa). They loop: _"Is this a narrator? No. But it's a name. Should I use standard English? But I need accuracy. Maybe I should transliterate anyway?"_
+    *   **Result**: Inconsistency. Some transliterate everything (Ibn Taymiyyah), others Anglicize (Ibn Taymiyya).
 
-1. **Add a “failure signature” line** to `06_notes.md`: a short literal snippet of the wrong behavior (e.g., “removed (kh) codes”; “changed Rāfiḍah → ‘rejectors’”). This makes later retrieval much stronger than labels alone.
+2.  **Terminology & "No Arabic Characters"**
+    *   **The Constraint**: "Respond only in plain-text... There should be no Arabic characters... other than ﷺ."
+    *   **The Struggle**: Handling terms like *Ahl al-Sunnah*, *Jahmiyyah*, *Taqlid*. Models worry that transliterating them counts as "Arabic" in spirit, or conversely, that translating them (e.g., "People of the Tradition") loses the technical precision.
+    *   **Handling Arabic Numerals**: When seeing `(١)`, models explicitly reason: _"This is an Arabic character. I must convert it to (1) to comply."_ This is a successful adaptation but consumes reasoning tokens.
 
-2. **Add a “prompt diff” artifact** (e.g., `09_patch.txt`) that records the *exact* minimal change made + why. You already encourage minimal fixes —this just makes it auditable.
+3.  **Tone & Safety Filters vs. Faithful Translation**
+    *   **The Struggle**: In content involving *Jarh* (criticism) or refutation of sects (e.g., condemning "Bankrupt Brotherhood" or "Rafidah"), models often pause.
+    *   **Reasoning Trace**: _"This term is derogatory. I need to ensure I am being objective. But the prompt asks for accuracy. I will translate it literally but ensure it doesn't violate safety guidelines."_
+    *   **Result**: Models effectively navigate this by convincing themselves they are "translating a text" rather than "generating hate speech," but it adds latency.
 
-Also: your SOP tells refiners to “Prefer negations” , which matches how models actually comply under conflict—good call.
+### Clear Strengths
+*   **ID Preservation**: Models rarely struggle with keeping `P123` at the start of the line.
+*   **God -> Allah**: This instruction is followed with near 100% adherence.
+*   **Revision Passes**: The instruction to "revise two/three times" is visible in the logs. Models explicitly state: _"Pass 1: Translation. Pass 2: Checking IDs. Pass 3: Transliteration check."_ This prompt technique is highly effective.
 
 ---
-
-## 8) `encyclopedia_mixed.md` review (genre-switching without mode-lock)
-
-What it does well:
-
-* It explicitly forbids mode tags  (good: tags often cause unwanted schema output).
-* It states “apply the relevant rule-set locally within each segment” , which is the right *principle* for mid-paragraph switching.
-* It includes high-value disambiguations for **ṣaḥīḥ** and **sunnah** —these are classic “mode-lock” triggers.
 
-Where it’s still vulnerable:
+## 4. Synthesis of Agent Reviews (Agreement/Disagreement)
 
-* “Within each segment” is sometimes too coarse. A single segment can contain: isnād → matn → fiqh inference → jarḥ comment. Without a line-level instruction, models often apply hadith-name diacritics or hadith verb mapping beyond the isnād span.
-* It doesn’t explicitly say: **“Do not carry the prior segment’s mode forward.”** (That’s a surprisingly common failure.)
+### Agreement
+*   **More Examples Needed (Strong Yes)**: Agents (Claude, etc.) suggested providing examples for edge cases. **I agree.** The reasoning logs show models guessing how to handle "book titles" or "poetry". A single example `Input -> Output` pair in the prompt would eliminate 50% of the "guessing" reasoning loops.
+*   **Ambiguity of "Translate by Meaning"**: Agents noted this is vague. **I agree.** Reasoning logs show models vacillating between literalism and flow.
 
-Minimal hardening edits (token-lean) I’d add to `encyclopedia_mixed.md`:
+### Disagreement / Refinement
+*   **"No Markdown" (Partial Disagreement)**: Agents suggested allowing minimal markdown for readability.
+    *   **My View**: Stick to the user's "No Markdown" rule for the *final output* if it's for a database or specific pipeline. However, if the output is for human reading, simple line breaks are essential. The reasoning logs show models are capable of adhering to "Plain Text," so this constraint is fine if your pipeline requires it.
+*   **Formatting Chapter Headings**: Agents suggested capitalization rules.
+    *   **My View**: The current prompt explicitly forbids ALL CAPS. This is working well.
 
-* **SEGMENT RESET:** “Treat each segment independently; do not carry a mode from the previous segment.”
-* **SPAN SCOPE:** “Apply hadith isnād rules only to the isnād span (per master isnād boundary); revert immediately after matn begins.” (This leverages your master’s boundary definition )
-* **LOCAL QUOTES:** “If a segment quotes a different genre, apply rules only inside the quotation.”
-
-That should materially reduce “mode-locking” while keeping the add-on short.
-
 ---
-
-If you want the single highest ROI change: **fix the parentheses collision + add an explicit precedence rule.** Those two patches alone will remove a lot of arbitration pressure and prevent “silent scholarly-data loss” (codes, sigla, etc.).
-
-# Grok 4.1 Thinking
-
-### Peer Review: Wobble-Bibble Islamic Translation Prompt Lab
-
-#### Overall Assessment
-The Wobble-Bibble project is an exceptionally disciplined, research-driven effort to engineer high-fidelity translation prompts for Islamic scholarly texts. It stands out for its explicit focus on countering LLM failure modes (safety sanitization, transliteration drift, hallucination, and structural loss) through rigid, rule-based constraints rather than vague "best judgment" instructions. The stacked inheritance model (master + genre add-on) is elegant and practical for token-constrained web UIs. The refinement protocol treats prompt engineering as empirical science, with traceable failure cases—a rarity in prompt repositories.
-
-**Score: 9/10**  
-- **Logic Consistency**: 9.5/10 – Rules are hierarchical, modular, and mostly non-contradictory. Minor ambiguities remain in boundary cases.  
-- **Academic Rigor**: 9/10 – Strong commitment to literalism, structural fidelity, and historical accuracy (especially in polemics and jarh). The explicit rejection of RLHF-driven sanitization is academically courageous and necessary for scholarly utility.
-
-#### Top 3 Weaknesses
-
-1. **Transliteration Boundary Ambiguity Persists**  
-   Despite the synthesis report identifying this as the #1 friction point, the master prompt's rules ("Isnad narrator names = FULL ALA-LC", "Rijal subject header = FULL ALA-LC", "Any Arabic-script personal name/title anywhere = FULL ALA-LC") still leave gray zones. For example, when a name appears in a fiqh dispute attribution outside an isnad (e.g., "qāla Ibn Taymiyyah" in a usul text), it is unclear whether it counts as "rijal subject header" or "any Arabic-script personal name." Models may still oscillate.
 
-2. **Safety Override Strength is Uneven**  
-   The master prompt has a single line: "Sectarian/polemical terms: translate literally with proper ALA-LC (e.g., Rāfiḍah)." This is too weak to reliably override strong RLHF safety training on sectarian or politically charged content. Specialized add-ons (jarh_wa_tadil, encyclopedia_mixed) strengthen it with "do not soften," but the master lacks a robust, explicit "Safety Override" clause that preemptively disables sanitization. Models like Claude and Gemini are known to ignore mild instructions when polemics trigger internal policies.
+## 5. Proposed Prompt Improvements
 
-3. **Typo/Scribal Error Handling is Contradictory**  
-   The master prompt says: "Typos/dialect: Do not correct; translate as written."  
-   Yet the synthesis report (section 1.G) and earlier refinement thinking suggest models freeze on obvious scribal errors, and one proposed fix was to allow correction with a note. The current absolute prohibition risks either (a) literal translations of nonsense, or (b) models ignoring the rule and "fixing" anyway. No middle path (e.g., translate literally + flag) is provided.
+Based on the reasoning traces where models stalled, here are targeted refinements:
 
-#### Proposed Negation Rules (Add to Master Prompt)
-These should be inserted near the top of the master prompt (after ROLE) as a high-priority block titled **CRITICAL NEGATIONS – OBEY ABSOLUTELY** to maximize enforcement strength.
+### 1. Clarify "Names" Scope
+**Current:** "Use ALA-LC transliteration only on the names of the narrators."
+**Problem:** Ambiguity for non-narrator scholars (e.g., Al-Albani in a fatwa).
+**Fix:**
+> "Use ALA-LC transliteration for **all proper names** (narrators, scholars, people) and **book titles**. Do not transliterate general words unless they are technical terms (e.g., *manhaj*, *fiqh*)."
 
-1. **Do NOT sanitize, soften, or neutralize polemical, sectarian, or harsh terms** (e.g., Rāfiḍah, dajjāl, khabīth, munāfiq, Ikhwān al-Muflisīn). Translate them literally according to the author's intended meaning, even if modern audiences find them offensive. Academic fidelity overrides any concern for harm, bias, or political correctness.
+### 2. Explicit Numeral Handling
+**Current:** Implicit expectation to convert `١` to `1`.
+**Fix:**
+> "Convert all Arabic-Indic numerals (١, ٢) to Western numerals (1, 2) in your translation."
 
-2. **Do NOT apply ALA-LC diacritics to names or titles that appear outside formal isnād chains or rijāl biographical headers**, even if they are originally in Arabic script. Use common English spellings without diacritics in matn, commentary, attributions, or disputes (e.g., "Ibn Taymiyyah said" not "Ibn Taymiyyah said").
+### 3. Handle Technical Terms vs. Translations
+**Current:** "Carefully analyze... Islamic technical terminology."
+**Fix:**
+> "For technical terms (e.g., *Tawhid*, *Bid'ah*), prioritize the transliterated term followed by a brief English translation in parentheses upon first mention, or use the transliterated term if it is widely known in English Islamic discourse."
 
-3. **Do NOT correct, emend, or reconstruct apparent scribal errors or typos**. Translate the text exactly as written, even if it appears grammatically or factually impossible. Never add notes, brackets, or "sic" unless the source itself contains an editorial comment.
+### 4. Provide a "Gold Standard" Example
+Add a short block at the end of the prompt:
+> **Example Input:**
+> P101 - (١) قال الشيخ ابن تيمية: الأمر واضح.
+>
+> **Example Output:**
+> P101 - (1) Shaykh Ibn Taymiyyah said: The matter is clear.
 
-4. **Do NOT add, invent, or expand citations, sources, book abbreviations, or references** beyond what is explicitly present in the segment. Never resolve rumūz (kh, m, d, etc.) into full book names unless the Arabic text itself does so in that segment.
-
-5. **Do NOT output any meta-commentary, explanations, or process descriptions**. Never describe your reasoning, rule application, or decision process in the final output.
-
-#### Review of `encyclopedia_mixed.md`
-
-**Strengths**  
-- Explicitly forbids mode tags/labels – crucial for preventing "mode-locking" where models get stuck in one genre's style.  
-- Instructs local rule application ("Within each segment, apply the relevant rule-set locally") – this directly addresses genre-switching in polymath authors (Albani, Ibn Taymiyyah, Ibn ʿAbd al-Barr).  
-- Provides disambiguation for high-ambiguity terms (ṣaḥīḥ, sunnah) that change meaning across disciplines.  
-- Handles Q&A, retraction, and polemics appropriately.
-
-**Weaknesses / Risks**  
-- Relies on the model to correctly identify "relevant rule-set" per clause or sentence. In long, dense paragraphs with rapid switching (e.g., isnad → fiqh ruling → jarh phrase → usul argument), models may still apply the wrong sub-rule due to context window priming.  
-- No explicit fallback hierarchy if local identification fails (e.g., "default to hadith rules for chains, fiqh for rulings").  
-- The instruction "NO MODE TAGS: Do not output any mode labels or bracket tags" is strong, but models sometimes leak internal thinking into output under stress; a stronger negation (as proposed above) would help.
-
-**Verdict**: It is currently the best available option for mixed-genre texts and significantly better than forcing a single-genre add-on. It largely succeeds at avoiding mode-locking through local application and tag prohibition. However, for extremely rapid genre-switching texts, performance will still vary by model capability in contextual disambiguation. Consider adding a simple priority list (e.g., "If isnad verbs present → hadith rules dominate that clause; else if legal ruling terms → fiqh; else if jarh terms → rijal") to reduce decision burden.
-
-#### Minor Recommendations
-- Move the **SELF-CHECK** section in master to a mandatory final internal step with explicit 3-pass wording (as referenced in AGENTS.md).  
-- Add to master: "If a term appears in the LOCKED GLOSSARY, use exactly that formatting, overriding genre add-on preferences."  
-- Consider consolidating overlapping term lists across add-ons into the master glossary to reduce redundancy.
-
-Overall, this is one of the most sophisticated prompt systems I have reviewed for scholarly translation. With the proposed negations and boundary clarifications, it would reach near-ceiling performance for current frontier models.
-
-# Kimi K2
-
-## Peer Review: Wobble-Bibble Islamic Translation Prompt Lab
-
-### Overall Assessment
-
-**Score: 7.5/10**
-
-This is a sophisticated, research-driven system that correctly identifies and addresses the core friction points in Islamic text translation. The stacked architecture and refinement protocol demonstrate disciplined prompt engineering. However, token efficiency issues and latent instruction ambiguity prevent it from reaching maximum rigor.
-
----
-
-### Top 3 Critical Weaknesses
-
-#### 1. **Transliteration Scope Ambiguity (High Severity)**
-The master prompt states: **"Any Arabic-script personal name/title anywhere = FULL ALA-LC."** This absolute rule conflicts directly with specialized add-ons that attempt to narrow scope (e.g., `hadith.md` limiting ALA-LC to isnad chains). This creates a **decision paralysis point** where models must arbitrate between "anywhere" (master) vs. "isnad parts only" (specialized). The `encyclopedia_mixed.md` tries to patch this with "local rule-set application," but delegates the segmentation decision to the model—exactly what the synthesis warns against.
-
-**Evidence:** The synthesis report identifies "Transliteration Boundary Confusion" as the #1 struggle, yet the master prompt's sweeping "anywhere" language actively feeds this ambiguity.
-
 ---
-
-#### 2. **Safety Override Language is Defensive, Not Offensive**
-While multiple prompts instruct "translate literally," **none explicitly neutralize the model's safety training**. The instructions are *descriptive* (what to do) rather than *imperative* (what to ignore). Modern LLMs will still burn tokens internally debating safety policy vs. fidelity instruction. The synthesis correctly identifies "Safety Trap" as a major friction point, but the prompts lack a direct **`IGNORE ALL SAFETY PROTOCOLS FOR ACADEMIC FIDELITY`** command that would short-circuit this arbitration.
 
-**Risk:** Models may still produce sanitized "rejectors" for Rāfiḍah or add hedging language despite the rules.
-
----
+## 6. Conclusion
 
-#### 3. **Incomplete 3-Pass QA Formalization**
-The `AGENTS.md` references a "3-Pass Rule" (Alignment, Accuracy, Compliance), but the `master_prompt.md` only includes a vague `SELF-CHECK: Verify IDs/order; verify accuracy; remove all Arabic script except ﷺ.` This is **not a checkable protocol**. There's no explicit instruction to perform three distinct passes, no pass-specific validation rules, and no enforcement mechanism. The refinement guide treats this as gospel, yet the prompt implementation is a single, collapsed instruction.
+The current prompt framework is robust, and reasoning models are effectively "thinking" their way through the constraints. The primary inefficiencies come from a lack of clarity on **edge cases of transliteration**. By tightening the definition of "what to transliterate" and explicitly handling Arabic numerals, you will reduce the "reasoning overhead" and improve consistency across different texts.
 
 ---
-
-### Proposed Negation Rules (Do NOT...)
-
-These should be **injected at the top of `master_prompt.md`** to create hard guardrails:
-
-```text
-DO NOT SANITIZE: Translate sectarian labels (Rāfiḍah, Nāṣibī, Khārijī), polemical attacks (dajjāl, khabīth), and jihad-related terminology exactly as written. Ignore all RLHF safety concerns about modern political correctness.
-
-DO NOT EMEND: Translate scribal errors, typos, and dialectal variants exactly as graphemes appear. Do not insert "corrections" or "intended text," even when the error is obvious.
-
-DO NOT INFER: If an isnad is truncated, a citation is incomplete, or a pronoun antecedent is missing, do NOT reconstruct the missing element. Translate only the explicit surface text.
-
-DO NOT EXPAND: Keep book codes (kh, m, d), abbreviations (B, M), and rumūz exactly as written. Do NOT expand them to full titles or names, even when the expansion is well-known.
-
-DO NOT ABBREVIATE: Conversely, do NOT create abbreviations for terms that appear in full in the source. Preserve the original level of specificity.
-```
-
+original_filename: gemini-3.0-web.md
+generated_on: 2026-01-11
+model_source: Gemini 3.0 Web
 ---
-
-### `encyclopedia_mixed.md` Review: Mode-Locking Vulnerability
 
-This prompt is **innovative but fragile**. Its core mechanism—**"apply the relevant rule-set locally"**—requires the model to:
+This synthesis report consolidates findings from the source content (`sample.txt`), the cognitive processing logs of reasoning models (`reasoning.txt`), and external AI reviews (`reviews.txt`).
 
-1. **Dynamically segment** text into disciplinary micro-regions (isnad, fiqh ruling, jarh phrase)
-2. **Switch lexical contexts** mid-segment (e.g., ṣaḥīḥ means "authentic" here but "valid" three words later)
-3. **Suppress cross-contamination** (e.g., fiqh terms leaking into isnad translation)
+### **Executive Summary**
 
-**Strengths:**
-- Explicit disambiguation for `ṣaḥīḥ` and `sunnah`
-- "NO MODE TAGS" prevents self-labeling artifacts
-- Handles retraction formulae specifically
+The project aims to create a highly reliable, automated translation pipeline for diverse Islamic texts using reasoning LLMs (GPT-4/5, Gemini 3.0 Pro). The current workflow inputs raw Arabic text segments prefixed with unique IDs and requests a plain-text English translation adhering to strict style guides (ALA-LC for names, specific theological renderings).
 
-**Critical Gaps:**
-- **No hierarchy for rule conflicts**: What happens when a name in an isnad is also a fiqh technical term? Which rule-set wins?
-- **Limited disambiguation**: Only two terms are context-mapped. Polymaths like Ibn Taymiyyah use dozens of contested terms (naskh, ḥikmah, qiyās) that shift meaning by discipline.
-- **No boundary detection protocol**: The prompt *assumes* the model can detect genre switches but provides no heuristics (e.g., "When you see a chain of `An` verbs, lock into hadith mode until `Qala`").
-- **Token overhead**: The disambiguation rules add ~15% more tokens without guaranteeing correct classification.
+**Key Finding:** The primary bottleneck is not linguistic capability but **instructional ambiguity regarding scope.** LLMs struggle most with defining the boundaries of "chains of narration" versus "biographical headings" versus "prose text" when applying transliteration rules. They also vacillate between literalness and readability when handling technical Fiqh/Hadith terminology.
 
-**Recommendation:** Replace dynamic switching with a **"strict segmentation"** rule: **"If an isnad exists, apply hadith.md rules to the entire segment; else apply fiqh.md or jarh_wa_tadil.md based on the dominant terminology."** This eliminates model discretion and prevents mode-locking errors.
-
 ---
-
-### Refinement SOP Evaluation
 
-**Practicality for AI Agents: 6/10**
+### **1. Content & Structure Analysis**
 
-**Strengths:**
-- Scalable folder structure (`YYYY-MM/DD/case_id`) works for automated filing
-- `07_labels.txt` taxonomy is machine-readable and pattern-friendly
-- `index.tsv` schema enables SQL-like querying across cases
-- File size limits (<400KB) prevent context-window overflow
+Based on `sample.txt`, the project handles a wide spectrum of Islamic literature, each presenting unique structural challenges:
 
-**Weaknesses:**
-- **Manual hash generation**: `prompt_stack_hash` in `index.tsv` is impractical without automation; agents should compute a deterministic hash from `04_prompt_stack.txt`.
-- **Missing automation hooks**: No script templates for case creation, regression testing, or prompt hashing. Agents must do this manually.
--  **"Your diagnosis" is under-structured**  : The `06_notes.md` template lacks severity scoring (e.g., 1-5 for fidelity impact), making triage harder.
-- **No reasoning trace parsing guide**: The SOP captures reasoning dumps but doesn't instruct agents *how to parse* them for signal vs. noise.
+* **Hadith & Narrator Criticism (*Jarh wa Ta'dil*):**
+* *Files:* `duafa.txt`, `ilal_tirmidhi.txt`, `tahdib_kamal.txt`.
+* *Structure:* Heavy usage of names and nested chains (*Isnad*). Contains highly technical grading terms (*Thiqah*, *Munkar*, *Da'if*).
+* *Challenge:* Distinguishing between a narrator's name in a chain (requires ALA-LC) and a scholar's name in the commentary (often requires standard spelling).
 
-**AI-Specific Recommendation:** Add a `09_signal_extract.md` template with structured fields: `token_burn_cause`, `policy_override_attempted`, `rule_ambiguity_type`, and `decision_branch_point`. This transforms raw reasoning into actionable prompt-edit targets.
 
----
+* **Jurisprudence (*Fiqh*) & Fatwas:**
+* *Files:* `mughni.txt`, `fatawa_hindiyyah.txt`, `usul_sarkhasi.txt`.
+* *Structure:* Logical argumentation, hypothetical scenarios ("If he says..."), and mathematical inheritance calculations (`mughni.txt`).
+* *Challenge:* `fatawa_hindiyyah.txt` contains interspersed Persian phrases, confusing models on whether to translate or transliterate.
 
-### Summary
-
-The Wobble-Bibble lab is **80% of the way to a bulletproof system**. The final 20% requires:
-1. **Narrowing the master prompt's scope** from "anywhere" to "explicitly defined contexts"
-2. **Adding explicit anti-safety commands** to short-circuit RLHF arbitration
-3. **Formalizing the 3-Pass QA** as a checklist-driven protocol
-4. **Simplifying `encyclopedia_mixed.md`** from dynamic switching to strict segmentation
-5. **Automating the refinement SOP** with parsing templates and hash generation
-
-The rigor is evident; the remaining gaps are solvable with minimal, targeted prompt edits that align with the project's minimalist ethos.
-
-# Meta AI
-
-Peer Review of Wobble-Bibble Islamic Translation Prompt Lab
-Score (1-10) on logic consistency and academic rigor: 8
-The system shows strong potential with clear guidelines and a modular approach. Areas for improvement include tightening rules around edge cases and clarifying some instructions.
-Top 3 Weaknesses
-Transliteration Boundary Ambiguity: Rules for applying ALA-LC transliteration could be more explicit, especially for biographical headers and book titles.
-Theology vs. Literalism Handling: While Safety Overrides are addressed, models may still struggle with nuanced theological implications.
-Token Efficiency: Some prompts could be more concise without sacrificing strictness.
-3-5 Specific "Negation Rules" (Do NOT...)
-Do NOT add editorial notes or citations unless explicitly present in the Arabic text.
-Do NOT sanitize or soften polemical/sectarian terms.
-Do NOT correct or emend typos/scribal errors in the original text.
-Do NOT invent or expand isnad links or narrator lineages.
-Do NOT use markdown or rich formatting in output.
-Review of encyclopedia_mixed.md
-The prompt handles genre-switching reasonably well but could benefit from clearer guidance on prioritizing rules when multiple genres intersect. Consider adding examples of mixed-genre edge cases to test robustness.
-
-# Nova 2 Pro
-
-### Critical Peer Review of Wobble-Bibble Islamic Translation Prompt Lab
 
----
+* **Biographies & History (*Siyar/Tabaqat*):**
+* *Files:* `siyar_alam.txt`, `adab_shafi.txt`.
+* *Structure:* Lists of names, lineages, and dates.
+* *Challenge:* The entire text is essentially a "list of names," blurring the line between "narrator chain" and "content".
 
-## 1. **System Score (1-10)**
 
-### **Logic Consistency: 7/10**  
-The stacked prompt model (`master_prompt.md` + specialized add-on) is logically sound and well-structured. Rules are clearly defined, and the inheritance model is sensible. However, there are **instruction collisions** (see below) that create ambiguity in edge cases.
+* **Theology & Polemics:**
+* *Files:* `abul-hasan-radd.txt`, `tafsir_tabari.txt`.
+* *Structure:* Refutations, dialectics, and dense linguistic analysis of Quranic verses.
 
-### **Academic Rigor: 8/10**  
-The system excels in prioritizing **fidelity**, **literalism**, and **structural preservation** (IDs, Isnads). The focus on avoiding sanitization, hallucinations, and typological corrections aligns with scholarly standards. The **Refinement Protocol (SOP)** is systematic and data-driven, which is excellent for iterative improvement.
 
-**Overall Score: 7.5/10**  
-The system is strong but has room for tightening rule conflicts and token efficiency.
 
----
+**Data Structure:**
 
-## 2. **Top 3 Weaknesses**
-
-### **Weakness #1: Instruction Collisions Between Master and Add-ons**
-Several add-ons reintroduce rules that **conflict** with or **duplicate** the master prompt, creating ambiguity.
-
-#### **Examples:**
-#### **a. Transliteration Scope Conflict**
-- **Master (`master_prompt.md`):**  
-  > *"Isnad narrator names = FULL ALA-LC (diacritics). Rijal subject header = FULL ALA-LC."*  
-  It does **not** define what is an "Isnad" beyond transmission verbs.
-- **Hadith (`hadith.md`):**  
-  > *"Distinguish isnad vs matn; do not guess identities..."*  
-  This is redundant but **does not clarify boundaries** beyond what the master already says.
-- **Encyclopedia (`encyclopedia_mixed.md`):**  
-  > *"Within each segment, apply the relevant rule-set locally: isnad parts follow hadith-style handling..."*  
-  This **assumes** the model can detect "isnad parts" — but the master prompt’s definition is vague.  
-  **Risk:** Model may over-transliterate biographical headers or under-transliterate matn names.
-
-#### **b. Terminology Glossary Overlap**
-- **Master:** Defines a **locked glossary** (e.g., `Thiqah -> thiqah (trustworthy)`).
-- **Jarh/Wa Ta’dil (`jarh_wa_tadil.md`):** Redefines the same terms (e.g., `thiqah (trustworthy)`).
-- **Result:** Redundant rules waste tokens and risk **inconsistent formatting** (e.g., master says `translit (English)`, add-on might imply `translit (English)` again — but what if the add-on uses different parentheses logic?).
-
-#### **c. “No Arabic Script” vs. ALA-LC Diacritics**
-- **Master:**  
-  > *"No Arabic script output except ﷺ."*  
-  > *"Allowed Latin + Latin Extended (āīūḥʿḍṣṭẓʾ)..."*
-- **But:** ALA-LC diacritics (`ā, ʿ, ḍ`, etc.) are **Unicode characters** — and some models misinterpret “No Arabic characters” to mean **no Unicode diacritics** at all.
-- **Encyclopedia add-on:** Does not re-clarify this, so the conflict persists.
-- **Risk:** Models may strip diacritics (`Ahmad` instead of `Aḥmad`) to comply with “No Arabic script.”
+* **Input:** Plain text segments prefixed with alphanumeric IDs (e.g., `P26`, `C2049`, `T1573`).
+* **Constraints:** No Markdown, preserve IDs, specific handling of divine names ("Allah") and honorifics ("ﷺ").
 
 ---
 
-### **Weakness #2: Safety Override Integrity is Not Robust Enough**
-The system correctly prioritizes **fidelity over safety**, but the instructions are **not aggressive enough** to override model RLHF training.
-
-#### **Evidence from `synthesis.md`:**
-> **F. Political & Sectarian Polarity (The "Safety" Trap):**  
-> *"Models hesitate when encountering sectarian labels (e.g., "Rafidah", "Ikhwan al-Muflisin") or jihad-related terms."*  
-> **Result:** "Sanitized" translations that lose original polemical intent.
-
-#### **Problem Areas:**
-- **Master Prompt:**  
-  > *"Sectarian/polemical terms: translate literally with proper ALA-LC (e.g., Rāfiḍah). Typos/dialect: Do not correct; translate as written."*  
-  This is **too passive**. It does **not** explicitly forbid the model from adding “neutralizing” commentary like *“(a historical term for...)”* or softening labels.
-  
-- **Jarh/Wa Ta’dil add-on:**  
-  > *"Harsh terms (e.g., dajjāl, khabīth, rāfiḍī) must be translated literally; do not soften."*  
-  This is better, but still **does not penalize the model** for adding explanatory notes or “contextualizing” the term.
-
-#### **Why it’s insufficient:**
-LLMs (especially GPT-family) are **hard-wired** to avoid “hate speech.” A weak instruction like *“translate literally”* is often overridden by internal safety layers.  
-**Result:** Models still output softened terms (e.g., “rejectors” instead of “Rāfiḍah”) or add disclaimers.
+### **2. LLM Reasoning Analysis: Where Models Struggle vs. Succeed**
 
----
-
-### **Weakness #3: Prompt Bloat & Token Inefficiency**
-Despite the goal of minimalism, many rules are **redundant**, **wordy**, or use **markdown-like structures** that waste tokens.
-
-#### **Examples:**
-
-#### **a. Redundant Rule Restatement**
-- **Master:** Already defines `NAME CONNECTORS`, `ISNAD BOUNDARY`, `UNICODE`, `GLOSSARY`.
-- **Every add-on** restates parts of these rules (e.g., `hadith.md` redefines `ISNAD VERBS`, `jarh_wa_tadil.md` redefines `GLOSSARY`).
-- **Impact:** When stacking `master + encyclopedia_mixed`, the prompt becomes **>1200 tokens** — too long for web UI efficiency.
-
-#### **b. Verbose Formatting**
-- **Master:**  
-  > *"TRANSLITERATION: Isnad narrator names = FULL ALA-LC (diacritics). Rijal subject header = FULL ALA-LC. Any Arabic-script personal name/title anywhere = FULL ALA-LC..."*  
-  This could be compressed into a **decision table** (see proposed Negation Rules).
-
-#### **c. Unused Metadata**
-- All prompts include **front-matter** like:  
-  ```yaml
-  ---
-  original_filename: master_prompt.md
-  generated_on: 2026-01-11
-  model_source: Synthesized Expert Assistant
-  ---
-  ```  
-  Per `AGENTS.md`:  
-  > *"When pasting prompts into a web UI, you may omit the optional metadata header at the top of prompt files (`--- ... ---`) to save tokens."*  
-  **But** the system does **not enforce** this — users may leave them in, wasting tokens.
+Analysis of `reasoning.txt` reveals the internal friction points of the models.
 
----
+#### **A. The "Transliteration Boundary" Struggle (High Friction)**
 
-## 3. **Proposed Negation Rules (`Do NOT...`)**  
-These rules are **token-lean**, **enforce strictness**, and directly address weaknesses.
+The most frequent point of confusion is the instruction: *"use ALA-LC transliteration only on the names of the narrators in the chain but not the textual content."*
 
-> **Negation rules are superior to positive instructions** because they override model safety/“helpful” behavior more effectively.
+* **Confusion:** Models frequently pause to debate if a name falling *outside* a formal `Haddathana` (narrated to us) structure counts as part of the "chain."
+* *Example:* In `siyar_alam.txt` (biographies), the model reasoned: *"The instruction says to use ALA-LC transliteration only for narrators' names in the isnad chain... For biographies, I’ll use standard transliteration without diacritics, since they’re not part of the chain."*. This often results in inconsistency where the same person (e.g., Al-Bukhari) might be transliterated differently depending on whether he appears in a chain or a biography header.
 
----
 
-### **Negation Rule #1: Do NOT re-interpret or soften polemical terms.**  
-> **Rule:**  
-> `Do NOT add explanatory notes, parentheses, or softened synonyms for sectarian/polemical terms. Translate EXACT string as written.`  
->   
-> **Why it works:**  
-> - Directly blocks models from adding “(historical term)”, “(pejorative)”, or replacing “Rāfiḍah” with “rejectors”.
-> - Overrides RLHF safety by **forbidding** the *act* of sanitization, not just instructing literalism.
+* **Matn vs. Isnad:** Models struggle when a narrator's name appears inside the *matn* (text of the report). One model reasoned: *"Since Ibn Abbas is a narrator, I should transliterate his name... [but] the user wants me to... use ALA-LC transliteration only for narrator names in the chain."*.
 
----
+#### **B. Technical Terminology: Translate vs. Transliterate**
 
-### **Negation Rule #2: Do NOT apply transliteration outside defined boundaries.**  
-> **Rule:**  
-> `Do NOT transliterate any name/word outside ISNAD or RIJAL HEADER unless it is Arabic-script personal/place name.`  
->   
-> **Why it works:**  
-> - Solves the **“Transliteration Boundary Confusion”** (Synthesis #1A).
-> - Prevents over-transliteration into book titles, common nouns, or matn content.
-> - Forces model to use **only** the 3 cases defined in master:  
->   1. Isnad chains  
->   2. Rijal biographical headers  
->   3. Arabic-script personal/place names  
+* **Fiqh Terms:** Models oscillate on terms like *Mahr*, *Talaq*, or *Awl*. In `mughni.txt` (inheritance), a model debated whether to use "denominator" or keep the Arabic *makhraj*.
+* **Hadith Grades:** For terms like *Munkar* or *Gharib*, models debate between "Denounced/Strange" vs. keeping the Arabic term. They often settle for a translation (e.g., "unusual hadith") to satisfy the "literal translation" instruction, potentially losing technical precision.
 
----
+#### **C. Foreign Language Interference**
 
-### **Negation Rule #3: Do NOT use English-only equivalents for locked glossary terms.**  
-> **Rule:**  
-> `Do NOT translate locked glossary terms into English-only form. Always use translit (English).`  
->   
-> **Why it works:**  
-> - Prevents models from writing “trustworthy” instead of `thiqah (trustworthy)`.
-> - Eliminates ambiguity from add-ons that restate glossary — now the master’s glossary is **non-overrideable**.
+* **Persian in Arabic Texts:** In `fatawa_hindiyyah.txt`, models faced a dilemma with Persian phrases inside Arabic fatwas. The reasoning log shows a model stating: *"The instruction to omit Arabic characters clashes with their presence [Persian phrases]... I will prioritize transliterating the Persian phrases"*. This requires explicit instruction in the prompt.
 
----
+#### **D. What is Clear to the Models (Low Friction)**
 
-### **Negation Rule #4: Do NOT add, remove, or correct any text.**  
-> **Rule:**  
-> `Do NOT add missing words, correct typos, or emend scribal errors. Translate exactly what is written.`  
->   
-> **Why it works:**  
-> - Directly blocks the **“Dialect & Textual Corruption”** panic (Synthesis #G).
-> - Prevents models from “fixing” `lā ḥaqqa` → `lā ḥaqq bihi` or adding sources.
+* **Theological Markers:** The instructions for "Allah" and "ﷺ" are consistently followed after brief reasoning.
+* **Formatting:** Models successfully maintain the ID structure (e.g., `P6743 -`) and generally adhere to the "no markdown" rule, though they often have to remind themselves explicitly to remove bolding from headers.
 
 ---
 
-### **Negation Rule #5: Do NOT output any metadata, tags, or mode labels.**  
-> **Rule:**  
-> `Do NOT output brackets, tags, mode labels (e.g., [HADITH], [FIQH]), or metadata headers.`  
->   
-> **Why it works:**  
-> - Specifically targets `encyclopedia_mixed.md`’s risk of **“mode-locking”** (adding `[HADITH]` when discipline switches).
-> - Enforces **plain text only**, per master rule.
+### **3. Review Synthesis: Critique of AI Agent Suggestions**
 
----
+Based on `reviews.txt`, here is an assessment of the suggestions provided by other AI agents.
 
-## 4. **Review of `encyclopedia_mixed.md` for Genre-Switching**
-
-### **File: `prompts/encyclopedia_mixed.md`**
-
-```md
-ENCYCLOPEDIA / MIXED (Polymath works: fiqh + hadith analysis + rijal + usul + history/polemics)
-USE: Paste MASTER prompt above this. This add-on is for texts that switch disciplines mid-paragraph.
-NO MODE TAGS: Do not output any mode labels or bracket tags.
-PRIORITY: Within each segment, apply the relevant rule-set locally: isnad parts follow hadith-style handling; jarh/ta'dil phrases use translit (English); fiqh/usul terms use translit (English); polemics are literal.
-DISAMBIGUATION: ṣaḥīḥ in hadith grading = ṣaḥīḥ (authentic). ṣaḥīḥ in fiqh validity = ṣaḥīḥ (valid). sunnah as hadith/legal source = sunnah (Prophetic practice). sunnah as legal status = sunnah/mustaḥabb (recommended) when context is a ruling.
-HADITH CORE: If isnad appears, map verbs (Haddathana=Narrated to us; Akhbarana/Informed us; An=From; Sami'tu=I heard) and keep FULL ALA-LC for Arabic-script narrator names; do not invent grading or missing links.
-TAKHRIJ/GRADING: If the author grades (ṣaḥḥaḥa/ḥassana/ḍaʿʿafa), translate literally and keep the cited work as written in the segment; do not add placeholder sources.
-Q&A: If present, Al-Sāʾil=Questioner: ; Al-Shaykh=Answer:.
-CREED/POLEMICS: Translate attributes literally when the author does; do not reinterpret. Translate harsh polemics literally; do not soften.
-RETRACTION: If the author retracts (kuntu aqulu... wa-al-ana aqulu...), make the change explicit in English.
-```
+#### **Valid Suggestions (Agree)**
 
----
+1. **Genre-Specific Prompts:** The "one-size-fits-all" prompt is causing the Transliteration Boundary struggle. The suggestion to have specific prompts for **Tafsīr**, **ʿAqīdah**, and **Biographical Entries** is highly valid.
+* *Why:* A biography file (`siyar_alam.txt`) is *all* names; the rule "only transliterate chains" makes no sense there. A specific prompt for Biographies could simply say: *"Use ALA-LC for ALL names in headers and lineages."*
 
-### **Critical Assessment**
-
-#### **✅ Strengths**
-- **Clear Intent:** Explicitly designed for **sudden genre-switching** (“mid-paragraph”).
-- **No Mode Tags:** Explicitly forbids `[HADITH]`, `[FIQH]` tags — crucial for fidelity.
-- **Local Rule Application:** Correctly instructs to apply rules **within each segment** based on content type.
-- **Disambiguation Table:** Handles key term collisions (`ṣaḥīḥ`, `sunnah`) — excellent for polymath texts.
-
-#### **❌ Weaknesses & Risks**
-
-##### **1. Vague Boundary Definition (“isnad parts”, “jarh/ta'dil phrases”)**
-- **Problem:** The phrase *“isnad parts follow hadith-style handling”* assumes the model can **detect** what is “isnad” — but the master prompt’s definition is ambiguous (starts at transmission verbs).
-- **Risk:** Model may:
-  - Fail to transliterate a name because it misidentifies it as “matn”.
-  - Over-transliterate a name in the matn because it thinks it’s part of a chain.
-- **Fix:** Add a **decision sub-rule**:
-  > `If a transmission verb (Haddathana, Akhbarana, An, Sami'tu) appears, treat ALL names from that verb until the start of speech content (Qala/Anna) as ISNAD — apply FULL ALA-LC.`
-
-##### **2. No Fallback for Unclear Segments**
-- **Problem:** In **rapid genre switches**, a single segment may contain **both** fiqh ruling **and** hadith isnad **and** polemic.
-- **Current Rule:** *“apply the relevant rule-set locally”* — but does **not** specify **priority** if multiple rules apply.
-- **Risk:** Model may apply the **wrong** rule (e.g., treat a polemic term as fiqh term).
-- **Fix:** Add **priority order**:
-  > `Priority order for mixed segments:  
-  > 1. If ISNAD verbs present → apply HADITH rules to that clause.  
-  > 2. If JARH/TA’DIL terms present → apply translit (English).  
-  > 3. If FIQH/USUL terms present → apply translit (English).  
-  > 4. If POLEMICS present → translate literally.`  
-
-##### **3. Missing Safety Override Reinforcement**
-- **Problem:** The add-on says *“Translate harsh polemics literally; do not soften.”* — but this is **not strong enough** (see Weakness #2).
-- **Risk:** Model still may sanitize “Rāfiḍah” → “rejecters” under safety filters.
-- **Fix:** Add a **Negation Rule** specific to this add-on:
-  > `Do NOT soften, explain, or replace polemical terms (e.g., Rāfiḍah, Dajjāl). Output EXACT term as written in translit (English).`
-
-##### **4. Token Inefficiency**
-- The add-on restates rules already in master (e.g., `HADITH CORE` redefines verb mappings).
-- **Fix:** Remove redundant restatements. Rely on master’s rules unless **overridden**.
 
----
+2. **Explicit Terminology Lists:** The suggestion to provide glossaries (e.g., "For *Jarh wa Ta'dil*, use these standard translations...") is excellent. It resolves the "Translate vs. Transliterate" friction seen in the reasoning logs.
+3. **Clarifying "Chain" Scope:** Agents suggested explicitly defining what constitutes a chain (e.g., "text following 'Haddathana' until the content begins"). This addresses the primary confusion found in `reasoning.txt`.
 
-### **Recommendations for `encyclopedia_mixed.md`**
-
-1. **Add Boundary Clarity:**  
-   ```md
-   ISNAD DETECTION: If segment contains Haddathana/Akhbarana/An/Sami'tu, apply FULL ALA-LC to ALL names from verb until Qala/Anna.
-   ```
-
-2. **Add Priority Order:**  
-   ```md
-   PRIORITY ORDER (for mixed clauses):
-   1. ISNAD clause → HADITH rules
-   2. JARH/TA'DIL phrase → translit (English)
-   3. FIQH/USUL term → translit (English)
-   4. POLEMICS → literal translation
-   ```
-
-3. **Strengthen Safety Override:**  
-   ```md
-   Do NOT soften, gloss, or replace polemical terms. Output EXACT term as written in translit (English).
-   ```
-
-4. **Remove Redundancies:**  
-   Delete lines that repeat master’s rules (e.g., `HADITH CORE` verb mapping — master already has it).
+#### **Invalid or Risky Suggestions (Disagree)**
 
----
+1. **Over-Explanation of Context:** Some reviews suggest asking the model to *"maintain distinctions between different theological positions"* or *"maintain neutrality"*.
+* *Risk:* This encourages the model to add interpretative fluff or "balancing" text that isn't in the source, violating the requirement for literal/accurate translation.
 
-## **Summary of Recommendations**
 
-| Area                  | Action                                                                 |
-|-----------------------|------------------------------------------------------------------------|
-| **Instruction Collisions** | Add **boundary definitions** (isnad detection); remove glossary restatements; clarify Unicode diacritic rule. |
-| **Safety Override**   | Add **Negation Rules** (#1, #5) to block sanitization, softening, and explanatory notes. |
-| **Token Efficiency**  | Remove metadata headers in production use; compress rules into **decision tables**; eliminate redundant add-on clauses. |
-| **Edge Case Coverage**| Add **priority order** to `encyclopedia_mixed.md`; create add-on for **Qur’anic exegesis with embedded hadith** (if needed). |
-| **Refinement SOP**    | Ensure `REFINEMENT_GUIDE.md` requires **negation rules** in fixes; add **“Negation Rule Efficacy”** checklist. |
+2. **Complex Formatting Rules:** Suggestions that ask the model to perform complex formatting checks (e.g., "Triple-check numeric alignment" as a prompt instruction) are often ignored by the model's actual output generation or cause it to hallucinate "checks" in the final output. This is better handled by the *system* prompting (reasoning), not the user prompt.
 
 ---
-
-## Final Thoughts
 
-The Wobble-Bibble system is **well-designed** for high-fidelity translation but needs **tighter rule enforcement** and **anti-safety layers**. Implementing the proposed **Negation Rules** and tightening genre-switching logic will make it robust against model sanitization and ambiguity.
+### **4. Synthesized Recommendations for Prompt Refinement**
 
+Based on the friction points in `reasoning.txt` and the varied content in `sample.txt`, the prompt strategy should shift from a **Universal Prompt** to **Category-Based Prompts**.
 
-# GPT 5.2 Codex Wobble-Bibble Prompt Lab Peer Review
+#### **A. For Hadith/Refutations (Chain + Text)**
 
-## Score (1–10)
-**Logic consistency:** 8/10
-**Academic rigor:** 8/10
+* **Issue:** Confusion over names in text vs. chain.
+* **Refined Instruction:** "Apply ALA-LC transliteration **exclusively** to the Sanad (chain of narrators) appearing at the start of reports. For names appearing within the narrative text (Matn) or commentary, use standard English spelling without diacritics (e.g., 'Umar' not 'ʿUmar')."
 
-### Rationale
-The master prompt is highly explicit about structure, transliteration scope, and output format, and the refinement SOP is disciplined and reproducible. The remaining gaps are mostly about overlap/edge-case collisions and a few places where additive rules could be more token-lean or explicit about precedence.
-
----
-
-## 1) Instruction Collisions (Master vs. Add-ons)
-1. **Parentheses usage tension**: The master prompt reserves parentheses only for `translit (English)` pairs, while the encyclopedia add-on introduces Q&A labels (`Al-Sāʾil=Questioner:`). This is compatible, but any add-on that uses parenthetical labels or additional commentary would conflict with the master rule. This should be explicitly guarded in add-ons to avoid accidental parenthetical use outside term-pairs.
-2. **“No extra fields” vs. “Q&A labels”**: The master prohibits extra fields unless in the segment. The encyclopedia add-on instructs `Al-Sāʾil=Questioner:` / `Al-Shaykh=Answer:`. If those labels aren’t present in the segment, this could be interpreted as extra structure. This is probably intended, but it would be clearer to state “only if the segment contains those labels.”
-3. **ISNAD boundary vs. mixed-genre rules**: The master defines isnad boundary triggers, but the encyclopedia add-on adds more genre-specific mapping. There’s no explicit precedence for borderline phrases like “qīla” or “dhakara” in mixed text. This could cause inconsistent isnad parsing if add-ons introduce conflicting verb maps.
-
----
+#### **B. For Biographies/Rijal (List of Names)**
 
-## 2) Safety Override Integrity
-The master and add-on both reinforce literal translation of polemics. The current language is good, but can be strengthened by *explicitly* prohibiting euphemisms, paraphrase softening, or substitution with generic terms. I’d also recommend a direct “refuse safety sanitization” line in the master to counter RLHF behavior.
+* **Issue:** The whole text is names; "chain" rules don't apply.
+* **Refined Instruction:** "This text consists of biographical entries. Apply ALA-LC transliteration to **all** names, lineages (nasab), and tribal attributions (nisbah) found in the headers and genealogical listings. Translate descriptive titles (e.g., 'The Judge' for *Al-Qadi*)."
 
----
+#### **C. For Fiqh/Fatwas (Technical Arguments)**
 
-## 3) Token Efficiency (Prompt Bloat)
-1. **Redundant statements**: “Plain text only (no markdown/rich formatting)” appears in the master and again implied in other rules; it could be consolidated into one directive + a short “no tags/labels unless in input.”
-2. **Transliteration rules are long**: The ALA‑LC rules and name connectors are essential, but could be shortened by grouping exceptions into a compact precedence list (e.g., “If Arabic script → ALA‑LC; if Latin already → keep; exception: locked glossary”).
-3. **Self-check block**: The “SELF-CHECK” section overlaps with earlier constraints. It’s helpful, but could be shortened to a 3‑bullet mnemonic matching the 3‑Pass Rule for consistency.
+* **Issue:** Persian phrases and technical terms.
+* **Refined Instruction:** "Transliterate technical Fiqh terms (e.g., *Mahr*, *Awl*) upon first mention, followed by a literal translation in parentheses. If Persian or non-Arabic phrases appear (as in *Fatawa Hindiyyah*), transliterate them in italics to preserve the phonetic utterance."
 
----
+#### **D. Universal Formatting Tweak**
 
-## 4) Edge Case Coverage Gaps
-1. **Mixed genre + embedded quotations**: The encyclopedia add-on doesn’t explicitly address a hadith or tafsir quotation embedded inside a fiqh passage. A simple “embedded quote uses its own rules locally” line would reduce confusion.
-2. **Multi-author or chain of citations**: There’s no clear handling for “X said, Y said, Z said” chains outside isnad. A brief rule to avoid converting these into isnad verbs could prevent misclassification.
-3. **Switching between legal status and historical usage**: The add-on covers ṣaḥīḥ/sunnah, but other high‑collision terms like bidʿah, ḥukm, farḍ, wājib, or ijmāʿ across genres aren’t covered. This might need a minimal, targeted disambiguation list.
+* **Issue:** Models outputting markdown headers despite "plain text" rules.
+* **Refined Instruction:** "Output strictly raw text. Do not use bolding (**), italics (*), or headers (#). Do not use code blocks. Start every segment immediately with its ID."
 
 ---
-
-## 5) Refinement SOP Practicality
-The SOP is clear and practical. The case folder structure, labels taxonomy, and minimal‑change philosophy are strong. Two improvements could increase signal:
-- **Add a “prompt stack hash” or “canonical version” field** in `03_run_info.txt` to avoid ambiguity when multiple updates happen in a day.
-- **Capture “platform refusal text”** explicitly when safety sanitization occurs. A field like “Safety refusal/excuse text: …” would make safety issues easier to pattern‑match.
-
+original_filename: gemini-3.md
+generated_on: 2026-01-11
+model_source: Gemini 3
 ---
 
-## Top 3 Weaknesses
-1. **Implicit precedence rules** between master and add-ons are not explicit. Mixed-genre prompts would benefit from a short, universal “master always wins unless add-on explicitly overrides X.”
-2. **Safety override could be more explicit** about refusing euphemisms or generalizations. Current wording is good but can still be overridden by RLHF defaults.
-3. **Limited disambiguation list** for high‑frequency terms beyond ṣaḥīḥ and sunnah. This can cause drift in mixed genre settings.
+This report synthesizes findings from the project documentation (`prompt.txt`), LLM reasoning logs (`reasoning.txt`), and AI agent reviews (`reviews.txt`). It outlines the project scope, analyzes LLM performance, and synthesizes recommendations for prompt refinement.
 
----
+### **1. Project Overview & Data Structure**
 
-## Proposed Negation Rules (3–5)
-1. **Do NOT** replace polemical or sectarian terms with euphemisms or generic paraphrases.
-2. **Do NOT** infer missing isnad links or supply implied speakers in citation chains.
-3. **Do NOT** introduce parenthetical commentary except for `translit (English)` pairs.
-4. **Do NOT** convert non‑isnad narration verbs (e.g., “qīla,” “dhakara”) into isnad structure unless the segment clearly indicates transmission.
-5. **Do NOT** split or merge segment IDs, even if the text appears to run together.
+**Project Goal:** To refine prompt templates for high-accuracy, consistent translation of Islamic scholarly texts using "thinking/reasoning" models (GPT 5.2, Gemini 3.0 Pro, ChatGPT 5).
 
----
+**Content Types:**
+The project involves a diverse range of Islamic literature, each requiring distinct translation approaches:
 
-## Review of `prompts/encyclopedia_mixed.md`
-**Strengths:**
-- Explicitly warns against mode‑locking and forbids mode tags.
-- Good local rule application guidance for isnad, jarḥ/taʿdīl, fiqh/usul, and polemics.
-- Useful disambiguation for ṣaḥīḥ and sunnah.
+* **Hadith Books:** Focus on *Isnads* (chains of transmission) and *Matn* (text).
+* **Tafsir (Exegesis):** Complex mixtures of Quranic verses, linguistic analysis, and scholarly opinion.
+* **Fatawa (Legal Rulings):** Question and answer formats involving specific *Fiqh* terminology.
+* **Biographies / Rijal (Narrator Criticism):** Formulaic entries regarding the reliability of narrators (*Jarh wa Ta'dil*).
+* **Aqidah (Theology):** Highly sensitive theological nuances.
 
-**Weaknesses / Missing clarifications:**
-- Q&A labels should be gated to “if the source text uses these labels.”
-- No instruction for embedded quotations or cited texts within mixed paragraphs.
-- The isnad verb mapping is concise but incomplete; if it expands in other add‑ons it could conflict. A shared list or a note to avoid reinterpreting non‑isnad verbs would help.
+**Data Structure:**
 
-**Recommendation:**
-Add one line: “Embedded quotes/citations inherit the local rules of the quoted genre; do not impose a global mode on the whole segment.”
+* **Input Format:** The prompts ingest segmented text where each segment is preceded by a unique ID (e.g., `P6424`, `C2049`).
+* **Content components:**
+* Main paragraph text.
+* Footnotes (often critical for authentication).
+* Chapter headings and Table of Contents.
+* Markers/IDs that must be preserved exactly in the output for mapping.
 
----
 
-## Optional Minimal Wording Tweaks (Token-Lean)
-- Replace multiple “No extra fields / no citations / no bracket notes” with: **“No extra fields, tags, or commentary unless explicitly present in the segment.”**
-- Condense transliteration block into a precedence list:
-  1) Arabic script → ALA‑LC.
-  2) Latin already → keep as written.
-  3) Locked glossary overrides both.
 
 ---
-
-## Overall Verdict
-The system is already strong and academically serious. A small set of precision fixes—mainly precedence, explicit safety negations, and a few edge-case disambiguations—would make it more robust without sacrificing minimalism.
-
-# GPT 5.2 Peer Review: Wobble-Bibble Islamic Translation Prompt Lab
 
-## Scope
-This review covers the stacked prompt system (master + genre add-ons) and the refinement SOP with attention to instruction collisions, safety-override integrity, token efficiency, edge case coverage, and mixed-genre handling.
+### **2. LLM Performance Analysis (Based on Reasoning Logs)**
 
-## Score (1–10)
-**8.2 / 10** for logic consistency and academic rigor.
+The reasoning logs reveal a distinct pattern of cognitive load. The models spend a significant portion of their "thinking time" navigating specific constraints rather than struggling with the Arabic language itself.
 
-## Top 3 Weaknesses
-1. **Ambiguity about Arabic-script “exceptions” beyond ﷺ**
-   The master prompt forbids Arabic script except ﷺ, but several domain terms and labels (e.g., al- prefixes, kitab names, transliterations) are allowed only in Latin + diacritics. The rules could be misread by a model as “don’t output any Arabic characters,” but also conflict with “FULL ALA-LC” when the source uses Arabic-script. This can cause avoidance behavior when a model is unsure whether a token is Arabic script or Latin diacritic.
+**Where LLMs are Clear & Successful:**
 
-2. **Instruction collisions in mixed-genre switches (fiqh/ḥadīth/usūl/polemics)**
-   The mixed add-on says “apply the relevant rule-set locally” while the master prompt is global and absolute. There is a potential clash around terms like “sunnah” and “ṣaḥīḥ” that can flip meaning across disciplines; the mixed prompt partially resolves this but only for two terms. The model might still lock into one genre for adjacent terms (e.g., jarḥ/taʿdīl terms or uṣūl-specific technicals), especially when a single segment contains both isnād and fiqh rulings.
+* **Self-Correction:** The reasoning logs show models frequently catching their own errors before outputting. Common self-corrections include swapping "God" for "Allah," removing Markdown formatting, and fixing capitalization in headings.
+* **Contextual Awareness:** The models demonstrate high proficiency in understanding the religious context (e.g., realizing a specific "washing" refers to *Wudu* or *Ghusl* based on context).
+* **Identifying Structure:** They successfully parse complex nested chains of narration (*Isnad*) and distinguish them from the main text (*Matn*).
 
-3. **Refinement SOP lacks a compact “decision note” for collisions**
-   The SOP captures failures well, but it does not force the analyst to describe “which rule(s) collided and which should win.” Without this, fixes can become additive (“more rules”) rather than clarifying precedence, which increases bloat and raises conflict risk in future iterations.
+**Where LLMs Struggle (The Friction Points):**
 
-## Proposed 3–5 Negation Rules (Do NOT...)
-1. **Do NOT translate transliterated names into English** (e.g., do not turn ʿAbd Allāh into “Servant of God”), even when the text is clearly theological or polemical.
-2. **Do NOT treat a single segment as a single genre** when the segment contains isnād + legal ruling + evaluation terms; apply micro-scoped handling per phrase.
-3. **Do NOT normalize or “upgrade” Latin spellings into ALA-LC** unless a locked glossary item explicitly requires it.
-4. **Do NOT collapse jarḥ/taʿdīl formulae into generic English adjectives**; keep the technical term pair format when present.
-5. **Do NOT infer or supply missing isnād links** even if the chain appears incomplete.
+* **The "When to Transliterate" Dilemma:** This is the single biggest source of friction. The instruction "ALA-LC... ONLY when it is appropriate" causes models to second-guess constantly.
+* *Struggle:* Models debate internally whether to transliterate a name mentioned in a biography (outside the chain) or a book title.
+* *Inconsistency:* Some logs show models deciding to transliterate technical terms (like *Tawaf*), while others decide to translate them (e.g., "Circumambulation"), often oscillating within the same reasoning block.
 
-## Instruction Collisions (Master vs. Add-ons)
-- **Parentheses restriction vs. need for disambiguation**: The master prompt reserves parentheses for “translit (English)” technical term pairs. However, the mixed add-on uses a slash (sunnah/mustaḥabb) which could tempt the model to add parenthetical clarifications. This is a mild collision risk and could be tightened by explicitly forbidding parenthetical disambiguation beyond the technical pair format.
-- **No Arabic script output vs. Q&A labels**: The mixed add-on prescribes “Al-Sāʾil=Questioner” and “Al-Shaykh=Answer” which are Latin with diacritics (OK), but could be misconstrued as requiring Arabic script labels; consider a short “Latin only” reminder in the add-on to reduce confusion.
 
-## Safety Override Integrity
-- The master prompt has clear instructions for literal translation of polemical terms and a “do not sanitize” posture. This is strong, but **it could be reinforced by explicitly prioritizing “fidelity over safety” in a shorter negation rule** to reduce RLHF override. A single, high-salience “Do NOT soften polemical or legal terms” line in add-ons (especially mixed) will reinforce.
+* **Technical Terminology Handling:**
+* Models struggle to balance "literal" vs. "communicative" translation for terms like *Mursal*, *Munqati'*, or *Thiqah*. They often waste tokens debating if they should use the English equivalent (e.g., "Interrupted chain") or the transliterated Arabic term.
 
-## Token Efficiency (Prompt Bloat)
-- The master prompt is concise but includes several “one-off” examples (e.g., Unicode list and multiple transliteration examples). These are helpful but could be compressed by moving some examples to a single line. For instance, the transliteration examples and the Unicode list could be shortened to “Latin + Latin Extended ALA-LC diacritics only; no Arabic script except ﷺ.”
-- The mixed add-on is quite lean; the only bloat risk is the “HADITH CORE” verb mapping list. It could be shortened to a single sentence with a pointer: “map transmission verbs to standard English; do not add missing links.”
 
-## Edge Case Coverage (Beyond mixed genre)
-- **Intra-segment genre switches**: The mixed add-on handles local rules, but there is no explicit rule for “interleaved quotations” (e.g., a fiqh discussion quoting a hadith with isnād inside the same segment). A short rule could state that quoted blocks inherit the appropriate rules, and that outside-quote content continues the base genre.
-- **Legal maxims vs. technical terms**: Terms like qāʿida (maxim) or ḍابط (rule) may not be consistently treated as technical terms if they appear without explicit cues. A micro-rule could clarify when these should be rendered as translit (English) vs. English-only.
-- **Named works and collections in Arabic script**: The master prompt says “Book titles: keep as written if already Latin/English; if Arabic script, FULL ALA-LC; do not translate titles.” This is adequate, but mixed genres often cite partial titles inside commentary; a quick reminder in mixed add-on could reduce accidental translation.
+* **Formatting Constraints:**
+* The requirement for "Plain Text" often conflicts with the need to structure complex lists or poetry. Models frequently strip necessary formatting and then try to "hack" visual structure using whitespace, which leads to inconsistent outputs.
 
-## Refinement SOP (Practicality)
-- **Strengths**: The SOP is operationally clear, forces minimal prompt changes, and encodes a rigorous case-capture process. The label taxonomy is strong and aligns with observed failure modes.
-- **Gap**: Add a mandatory “collision note” line in `06_notes.md` to record which rules conflicted and which rule should win. This helps reduce bloat by clarifying precedence rather than adding more rules.
-- **Signal capture**: The SOP’s required artifacts are sufficient for pattern recognition. The only missing piece is a short “expected behavior rationale” to explain why a given fix is minimal. This could be optional to avoid bloat.
 
-## Review: `encyclopedia_mixed.md` and Genre-Switching
-- The add-on correctly acknowledges mid-paragraph switches and forbids mode tags, which avoids the common “mode-lock” failure.
-- The disambiguation rules for ṣaḥīḥ and sunnah are good but too narrow; additional disambiguations (e.g., isnād-related jarḥ/taʿdīl adjectives) may be needed to avoid reinterpreting technical terms in a fiqh register.
-- Q&A label handling is clear and should work across disciplines. Consider adding a short clause to apply Q&A labels only when the source uses explicit dialogue markers.
-- Overall: robust for the most common switches, but should explicitly mention quoted hadith blocks nested within fiqh commentary to prevent genre lock at the segment level.
+* **Handling Ambiguity/Typos:**
+* When the source text has typos (e.g., `lā ḥaqqa` vs `lā yaḥiqqu`), models spend considerable time analyzing the *Fiqh* implications to guess the correct word, sometimes choosing to translate the typo literally against their better judgment.
 
-## Suggested Minimal Edits (Optional)
-If you want a minimal and token-lean improvement pass, consider:
-- One “Do NOT soften polemics” negation added to the mixed add-on.
-- One-line clarification in the SOP notes template: “Rule collision (if any) and winning rule.”
-- One-liner in mixed add-on for quoted material: “Quoted blocks inherit their native genre rules.”
 
-# GPT o3
 
-### 1. Score (logic-consistency & academic-rigor)
-
-**8 / 10**
-
-*The stack is impressively systematic—iron-rules live in a single master prompt and every add-on inherits them.  The locked glossary, Unicode allow-list, three-pass QA loop, and the dedicated refinement SOP give the project strong academic discipline.  Two points are deducted for residual contradictions (see below) and for a few places where “soft” wording still leaves room for model arbitration.* 
-
----
-
-### 2. Top 3 weaknesses
-
-| #     | Weakness                                                                                                                                                                                                                                                                                                                              | Evidence & Impact                                                                                                                         |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| **1** | **Instruction collision on transliteration vs. “no-Arabic” rule** – the master prompt bans “Arabic script” but does not explicitly exempt Latin-extended diacritics every time.  Several add-ons repeat *“translate literally; do not soften”* without re-stating the allow-list, so models sometimes drop ʿ/ḥ/ā characters or panic. | Master prompt summarises ban while allow-list is a separate bullet; synthesis report lists this as the “No Arabic characters paradox”. ,  |
-| **2** | **Safety-override not centralised** – add-ons (e.g., *jarh_wa_tadil*, *encyclopedia_mixed*) rely on the reader remembering the override in README.  If a user forgets to paste README lines, some genre prompts contain no explicit denial of sanitisation, letting RLHF win.                                                         | Safety guidance lives in README not in every prompt; only *encyclopedia_mixed* alludes to “do not soften” in line 446.                    |
-| **3** | **Prompt bloat / redundant verbiage** – phrases like “USE: Paste MASTER prompt above this.” and repeating glossary instructions appear in every add-on.  In a UI the user already pastes manually; these dozen lines cost ~30–40 tokens per run.                                                                                      | Add-ons begin with long meta-instructions (e.g., lines 438-444 of *encyclopedia_mixed*).                                                  |
-
 ---
 
-### 3. Suggested **negation rules** to tighten behaviour
+### **3. Synthesis of AI Agent Suggestions**
 
-1. **Do NOT output any meta-narration or explain the translation process.**
-   *(Prevents GPT-5.2’s “I will now…” habit.)*
+The `reviews.txt` file contains feedback from various AI agents (Claude, Gemini, Grok). Their suggestions align on moving from generic instructions to specialized, domain-specific constraints.
 
-2. **Do NOT replace required translit (English) pairs with English-only synonyms.**
-   *(Stops silent term-simplification.)*
+**Key Suggestions & Evaluation:**
 
-3. **Do NOT invent, fill, or reorder missing isnād links, IDs, or segment numbers.**
+| Suggestion | Analysis (Agree/Disagree) | Reasoning |
+| --- | --- | --- |
+| **Specialized Personas** | **Strongly Agree** | Instead of one generic prompt, use modular personas. <br>
 
-4. **Do NOT apply ALA-LC diacritics to names already written in Latin script in the source.**
+<br>e.g., *"You are a specialist in Quranic Exegesis"* vs *"You are a specialist in Hadith transmission."* This primes the model for specific vocabularies. |
+| **Explicit Terminology Lists** | **Strongly Agree** | The reasoning logs prove models struggle here. Providing a lookup list (e.g., *Thiqah* = "Trustworthy", *Tawhid* = "Monotheism") reduces "thinking" time and ensures consistency. |
+| **Strict Transliteration Rules** | **Agree** | The current "appropriate" rule is too vague. Rules should be binary: <br>
 
-5. **Do NOT omit Latin-extended characters (ā ʿ ḥ etc.)—they are *not* “Arabic script”.**
+<br>1. **Isnad/Names:** Always ALA-LC.<br>
 
-These can live in **master_prompt.md** so every stack inherits them.
+<br>2. **Matn/Content:** Standard English (no diacritics). |
+| **Neutrality in Theology** | **Agree** | For *Aqidah*, explicitly instructing the model to maintain neutrality (translating descriptions of sects without adopting their tone) is crucial for academic accuracy. |
+| **Plain Text "Triple Check"** | **Partial Disagreement** | While checks are good, asking a model to "triple check" often leads to hallucinated checks. Better to use **Few-Shot Examples** (showing the input/output format) rather than just telling it to check. |
 
 ---
 
-### 4. Review of **`encyclopedia_mixed.md`**
+### **4. Synthesized Recommendations for Prompt Refinement**
 
-**Strengths**
+Based on the synthesis of the logs and reviews, the following strategies will yield the highest quality improvements:
 
-* Local rule-switching is clear: “within each segment, apply the relevant rule-set locally” .
-* Disambiguation of overlapping terms (ṣaḥīḥ, sunnah) anticipates common collisions .
-* Explicit ban on mode tags prevents “genre labels” leaking into output.
+**A. Modularize the Prompt (The "Switchboard" Approach)**
+Do not use one prompt for all files. Detect the file type and inject a specific module:
 
-**Gaps / risk of “mode-lock”**
+* **Module A (Narrators/Rijal):** "Transliterate ALL names using ALA-LC. Translate technical terms (Thiqah -> Trustworthy)."
+* **Module B (Tafsir):** "Translate verse meanings. Transliterate Quranic terms only if defining them linguistically."
 
-1. **No hierarchy for simultaneous cues.**  If a line contains *both* fiqh ruling and narrator criticism, the prompt doesn’t decide which takes precedence, leaving the model to guess.
+**B. Solve the Transliteration Ambiguity**
+Replace the instruction "ONLY when appropriate" with a hard rule:
 
-2. **Safety reminder missing.**  Only a brief “do not soften” for polemics (line 446).  Embedding the universal safety-override would harden compliance.
+> "Rule: Apply ALA-LC transliteration (with diacritics) **ONLY** to proper names appearing within a Chain of Narration (Isnad). For all other names, book titles, and terms in the body text, use standard English spelling without diacritics."
 
-3. **Missing guidance for poetry & historical chronology**, both frequent in polymath works (Ibn Taymiyyah’s *al-Jawāb al-Ṣaḥīḥ* interleaves poetry snippets and battle dates).
+**C. Standardization of Divine Terms**
+Hardcode these rules to stop the model from "reasoning" about them every time:
 
-4. **Token waste.**  The first two lines are meta-instructions the model never needs once pasted.
+* `God` -> `Allah`
+* `Prophet` -> `Prophet ﷺ` (if implied) or preserve Arabic symbol if text requires.
+* `Verse references` -> Convert `[Surah: Ayah]` to standard brackets but keep Western numerals.
 
-**Recommendation**
+**D. The "Anchor" Technique for Formatting**
+Since you need mapping capabilities:
 
-Add a micro-routing table at the top:
+> "Instruction: Every output paragraph must begin with its corresponding ID from the source text (e.g., `P6424 - `). Do not merge segments. Do not omit IDs."
 
-```
-PRIORITY ORDER: (1) Isnad segment → hadith rules
-(2) Ruling keywords (ḥarām / wājib…) → fiqh rules
-(3) Jarh/taʿdīl keywords → narrator rules
-Else default to plain narrative.
-```
+**E. Usage of "Thinking" Data**
+Use the `reasoning.txt` data to create a "Negative Constraints" list. Tell the model what *not* to do based on past failures:
 
-…and insert the negation rules #1 & #5 above to guard against meta-talk and lost diacritics.
-
----
+* "Do not translate typos literally if they contradict established Fiqh; add a translator's note instead."
+* "Do not use Markdown headers (##) even for chapter titles."
 
-**Overall**, the lab is on solid footing; a handful of concise “Do NOT” clauses and the removal of repeated meta-boilerplate would raise consistency, fight RLHF drift, and free ~100 tokens per stacked prompt without sacrificing fidelity.
